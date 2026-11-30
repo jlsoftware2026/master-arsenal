@@ -37,6 +37,13 @@ def analyze_candles(candles) -> dict[str, Any]:
             "macd":{k:_last(v) for k,v in m.items()},"atr_14":_last(atr(highs,lows,closes,14)),
             "bollinger_20":{k:_last(v) for k,v in bands.items()},
             "volume_sma_20":_last(sma(volumes,20)),
+            "indicator_specification":{
+                "ema":{"periods":[20,50,200],"seed":"simple_moving_average"},
+                "rsi":{"period":14,"smoothing":"Wilder"},
+                "macd":{"fast":12,"slow":26,"signal":9,"ema_seed":"simple_moving_average"},
+                "atr":{"period":14,"smoothing":"Wilder","first_true_range":"high_minus_low"},
+                "bollinger":{"period":20,"deviations":2.0,"standard_deviation":"population"},
+                "volume_sma":{"period":20}},
             "warmup_note":"Null means insufficient candles for the indicator warm-up."}
 
 def _capture_normalized(client, operation, normalizer):
