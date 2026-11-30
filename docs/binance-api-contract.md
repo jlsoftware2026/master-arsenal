@@ -44,3 +44,11 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 - A successful HTTP response does not prove the data is complete, fresh enough for a specific report, or free of candle gaps. Validation warnings must be reviewed by the report skill.
 - A live endpoint can reject a symbol, period, or market-specific parameter. Such a result must remain explicitly unavailable.
 - The engine does not currently implement persistence, WebSocket streaming, liquidation feeds, or a PDF renderer.
+
+## Request-weight governance
+- Spot GET /api/v3/klines has IP request weight 2.
+- USDⓈ-M GET /fapi/v1/klines, mark-price klines, and index-price klines use documented limit tiers: 1 for limits 1–99, 2 for 100–499, 5 for 500–1,000, and 10 for 1,001–1,500.
+- The client applies a conservative per-instance 60-second rolling budget (default ceiling 1,200 weight/minute with a 20% reserve). exchangeInfo.rateLimits can lower that ceiling; response X-MBX-USED-WEIGHT-* headers provide an IP-wide usage signal and are treated as an external-use floor.
+- This is a conservative per-client guard, not an IP-wide reservation: other programs on the same public IP also consume quota. Binance remains authoritative and HTTP 429/418 responses continue through bounded retry/backoff with Retry-After when present.
+- The 200-day USDⓈ-M chunk size is a conservative client-side pagination chunk; the current endpoint reference documents a 1,500-row maximum but does not state a 200-day maximum for /fapi/v1/klines.
+- Special route quotas such as /fapi/v1/fundingRate (500 requests/5 minutes when limit ≤ 200, 100/5 minutes when limit > 200) are not yet proactively scheduled by the local weight governor. They remain subject to Binance 429/418 enforcement and bounded Retry-After handling.
