@@ -68,8 +68,15 @@ def _capture_normalized(client, operation, normalizer):
 
 def acquire_derivatives_context(client, symbol: str, interval: str = "1h",
                                 period: str = "1h", history_limit: int = 30,
-                                funding_limit: int = 100) -> dict[str, Any]:
+                                funding_limit: int = 100,
+                                price_kline_limit: int = 250) -> dict[str, Any]:
     """Capture and normalize public USD-M Futures context independently per endpoint."""
+    if not 1 <= history_limit <= 500:
+        raise ValueError("history_limit must be 1..500")
+    if not 1 <= funding_limit <= 1000:
+        raise ValueError("funding_limit must be 1..1000")
+    if not 1 <= price_kline_limit <= 1500:
+        raise ValueError("price_kline_limit must be 1..1500")
     symbol = symbol.upper()
     # USDⓈ-M basis and index-price endpoints accept the trading pair itself.
     pair = symbol
@@ -91,10 +98,10 @@ def acquire_derivatives_context(client, symbol: str, interval: str = "1h",
             client, lambda: client.get_basis(pair, "PERPETUAL", period, history_limit),
             normalize_basis_history),
         "mark_price_klines": _capture_normalized(
-            client, lambda: client.get_mark_price_klines(symbol, interval, 250),
+            client, lambda: client.get_mark_price_klines(symbol, interval, price_kline_limit),
             lambda rows: normalize_price_klines(rows, symbol, interval, "mark_price")),
         "index_price_klines": _capture_normalized(
-            client, lambda: client.get_index_price_klines(pair, interval, 250),
+            client, lambda: client.get_index_price_klines(pair, interval, price_kline_limit),
             lambda rows: normalize_price_klines(rows, pair, interval, "index_price")),
         "liquidations": {
             "status": "unavailable",
@@ -126,5 +133,6 @@ def build_snapshot(client: BinancePublicClient, symbols=CORE_SYMBOLS, interval: 
         if include_derivatives and market=="usdm":
             result["symbols"][symbol]["derivatives"] = acquire_derivatives_context(
                 client, symbol, interval=interval, period="1h",
-                history_limit=30, funding_limit=100)
+                history_limit=30, funding_limit=100,
+                price_kline_limit=min(limit, 1500))
     return result
