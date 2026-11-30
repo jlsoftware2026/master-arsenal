@@ -3,7 +3,7 @@ import unittest
 from datetime import timezone
 from email.message import Message
 from io import BytesIO
-from binance_data_engine.client import BinanceAPIError,BinancePublicClient
+from binance_data_engine.client import BinanceAPIError,BinancePublicClient,EndpointRateLimiter
 
 def row(open_ms,close_ms,price="100"):
     return [open_ms,price,"105","95",price,"12",close_ms,"1200",5,"6","600","0"]
@@ -63,6 +63,62 @@ class ClientTests(unittest.TestCase):
         c.get_klines("BTCUSDT", "1m", limit=1000)
         self.assertGreaterEqual(clock.now, 60.0)
         self.assertEqual(c.last_response_metadata["estimated_request_weight"], 2)
+
+
+    def test_response_header_baseline_includes_later_local_requests(self):
+        class Clock:
+            now = 0.0
+            def monotonic(self): return self.now
+            def sleep(self, seconds): self.now += seconds
+        clock = Clock()
+        calls = 0
+        def opener(req, timeout):
+            nonlocal calls
+            calls += 1
+            headers = {"X-MBX-USED-WEIGHT-1M": "14"} if calls == 1 else {}
+            return FakeResponse([], headers=headers)
+        c = BinancePublicClient(
+            opener=opener, sleep=clock.sleep, monotonic=clock.monotonic,
+            request_weight_limit_per_minute=20, request_weight_reserve_fraction=0.8)
+        c.get_klines("BTCUSDT", "1m", limit=1000)
+        c.get_klines("BTCUSDT", "1m", limit=1000)
+        c.get_klines("BTCUSDT", "1m", limit=1000)
+        self.assertGreaterEqual(clock.now, 60.0)
+
+    def test_documented_futures_route_quota_groups(self):
+        limiter = EndpointRateLimiter()
+        small = limiter.rule_for("usdm", "/fapi/v1/fundingRate", {"limit": 200})
+        funding_info = limiter.rule_for("usdm", "/fapi/v1/fundingInfo", {})
+        large = limiter.rule_for("usdm", "/fapi/v1/fundingRate", {"limit": 201})
+        oi = limiter.rule_for("usdm", "/futures/data/openInterestHist", {})
+        ratio = limiter.rule_for("usdm", "/futures/data/globalLongShortAccountRatio", {})
+        self.assertEqual(small, ("funding_rate_small", 500, 300))
+        self.assertEqual(funding_info, small)
+        self.assertEqual(large, ("funding_rate_large", 100, 300))
+        self.assertEqual(oi, ("open_interest_hist", 1000, 300))
+        self.assertEqual(ratio, ("global_long_short_ratio", 1000, 300))
+
+    def test_route_quota_governor_waits_at_reserved_five_minute_budget(self):
+        class Clock:
+            now = 0.0
+            def monotonic(self): return self.now
+            def sleep(self, seconds): self.now += seconds
+        clock = Clock()
+        limiter = EndpointRateLimiter(
+            reserve_fraction=1.0, monotonic=clock.monotonic, sleep=clock.sleep,
+            rules={"funding_rate_large": (2, 60)})
+        for _ in range(2):
+            limiter.acquire("usdm", "/fapi/v1/fundingRate", {"limit": 201})
+        waited = limiter.acquire("usdm", "/fapi/v1/fundingRate", {"limit": 201})
+        self.assertGreaterEqual(waited, 60.0)
+        self.assertGreaterEqual(clock.now, 60.0)
+
+    def test_route_quota_metadata_is_recorded_for_funding_history(self):
+        c = BinancePublicClient(opener=lambda *a,**k: FakeResponse([]))
+        c.get_funding_rate_history("BTCUSDT", limit=250)
+        self.assertEqual(c.last_response_metadata["route_quota_group"], "funding_rate_large")
+        self.assertEqual(c.last_response_metadata["route_quota_limit_per_window"], 100)
+        self.assertEqual(c.last_response_metadata["route_quota_window_seconds"], 300)
 
     def test_exchange_info_can_lower_local_request_weight_limit(self):
         payload = {"rateLimits": [

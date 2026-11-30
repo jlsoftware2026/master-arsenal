@@ -66,3 +66,10 @@ This is an initial implementation candidate, not production-certified. Do not us
 - Added `ma-binance verify-evidence <bundle-directory>` to detect missing or modified snapshot bytes before audit.
 - Raw and normalized endpoint payloads remain in the snapshot; the manifest is an index and integrity record, not a replacement for source evidence.
 - This does not yet implement a database or long-term paginated market-history archive.
+
+
+## Endpoint quota reconciliation update — 2026-11-30
+- Corrected request-weight header reconciliation: local requests made after the latest X-MBX-USED-WEIGHT-1M observation are added to that observed IP baseline rather than hidden by a max(local, header) comparison.
+- Added five-minute route governors for the documented USDⓈ-M funding-rate, historical open-interest, and global account-ratio quotas. Funding-rate requests with limit <=200 share the fundingInfo quota group; requests with limit >200 use the separate 100/5-minute quota.
+- Every retry attempt consumes a route-quota slot. A 20% reserve is maintained by default.
+- Offline tests cover header-baseline reconciliation, route-group selection, quota waiting, and provenance metadata. The governor is per client and cannot account for unrelated processes sharing the same IP.
