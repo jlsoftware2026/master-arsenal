@@ -74,6 +74,17 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(c._weight_limiter.effective_limit_per_minute, 10)
         self.assertEqual(c._weight_limiter.safe_limit_per_minute, 8)
 
+
+    def test_other_implemented_endpoint_weights_are_not_underestimated(self):
+        weight = BinancePublicClient._request_weight
+        self.assertEqual(weight("spot", "/api/v3/exchangeInfo"), 20)
+        self.assertEqual(weight("spot", "/api/v3/ticker/24hr", {"symbol":"BTCUSDT"}), 2)
+        self.assertEqual(weight("spot", "/api/v3/ticker/24hr"), 80)
+        self.assertEqual(weight("usdm", "/fapi/v1/ticker/24hr", {"symbol":"BTCUSDT"}), 1)
+        self.assertEqual(weight("usdm", "/fapi/v1/ticker/24hr"), 40)
+        self.assertEqual(weight("usdm", "/fapi/v1/premiumIndex", {"symbol":"BTCUSDT"}), 1)
+        self.assertEqual(weight("usdm", "/fapi/v1/premiumIndex"), 10)
+
     def test_malformed_kline_row_rejected(self):
         c=BinancePublicClient(opener=lambda *a,**k:FakeResponse([[0,"1","1","1","1","1"]]))
         with self.assertRaises(BinanceAPIError): c.get_klines("BTCUSDT","1m",1)
