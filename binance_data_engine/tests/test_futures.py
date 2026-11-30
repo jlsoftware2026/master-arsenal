@@ -79,6 +79,13 @@ class FuturesNormalizationTests(unittest.TestCase):
         self.assertEqual(records[0].basis, Decimal("1"))
         self.assertEqual(records[0].basis_rate, Decimal("0.01"))
         self.assertEqual(records[0].annualized_basis_rate, Decimal("0.11"))
+        missing_annualized = normalize_basis_history([{
+            "pair": "BTCUSDT", "contractType": "PERPETUAL",
+            "indexPrice": "100", "futuresPrice": "101",
+            "basisRate": "0.01", "annualizedBasisRate": "",
+            "basis": "1", "timestamp": TS,
+        }])
+        self.assertIsNone(missing_annualized[0].annualized_basis_rate)
 
     def test_mark_and_index_price_klines_normalize_as_price_only_bars(self):
         records = normalize_price_klines([CANDLE], "BTCUSDT", "1m", "mark_price")
