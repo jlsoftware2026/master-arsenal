@@ -101,6 +101,32 @@ class ClientTests(unittest.TestCase):
         rows,meta=c.get_historical_klines("BTCUSDT","1m",0,180000,page_limit=2)
         self.assertEqual(len(rows),3); self.assertEqual(meta.pages,2); self.assertTrue(meta.complete)
         self.assertIn("endTime=179999",urls[0]); self.assertIn("startTime=120000",urls[1])
+
+    def test_historical_pagination_deduplicates_overlapping_pages(self):
+        responses=iter([
+            [row(0,59999),row(60000,119999)],
+            [row(60000,119999),row(120000,179999)],
+        ])
+        def opener(req,timeout):
+            return FakeResponse(next(responses))
+        c=BinancePublicClient(opener=opener)
+        rows,meta=c.get_historical_klines("BTCUSDT","1m",0,180000,page_limit=2)
+        self.assertEqual(len(rows),3)
+        self.assertEqual(meta.returned,3)
+        self.assertEqual(meta.duplicates_removed,1)
+        self.assertEqual(meta.to_dict()["duplicates_removed"],1)
+
+    def test_historical_pagination_page_cap_is_not_reported_complete(self):
+        responses=iter([
+            [row(0,59999),row(60000,119999)],
+            [row(120000,179999),row(180000,239999)],
+        ])
+        c=BinancePublicClient(opener=lambda req,timeout:FakeResponse(next(responses)))
+        rows,meta=c.get_historical_klines("BTCUSDT","1m",0,240000,page_limit=2,max_pages=1)
+        self.assertEqual(len(rows),2)
+        self.assertFalse(meta.complete)
+        self.assertEqual(meta.pages,1)
+
     def test_empty_page_complete(self):
         rows,meta=BinancePublicClient(opener=lambda *a,**k:FakeResponse([])).get_historical_klines("BTCUSDT","1m",0,60000)
         self.assertEqual(rows,[]); self.assertTrue(meta.complete)
