@@ -12,7 +12,7 @@ from .futures import (
 )
 from .models import Candle, ValidationIssue, utc_datetime
 from .validation import interval_milliseconds, require_valid_candles, validate_candles
-__version__="0.2.0"
+__version__="0.3.0"
 __all__=["BinanceAPIError","BinancePublicClient","PaginationMetadata","CORE_SYMBOLS",
          "acquire_derivatives_context","analyze_candles","build_snapshot","Candle","ValidationIssue","utc_datetime",
          "BasisRecord","FundingRateRecord","FuturesDataSchemaError","FuturesPriceKline",
