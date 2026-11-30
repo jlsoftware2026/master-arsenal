@@ -300,6 +300,7 @@ def build_intraday_snapshot_pdf(report: dict[str, Any], output_directory: Path |
         key_value_table([
             ("Inicio UTC en hora local", report["window_start_local"]),
             ("Corte UTC en hora local", report["cutoff_local"]),
+            ("Zona horaria de presentación", report["report_timezone"]),
             ("Ventana UTC", f"{_iso_utc(start)} hasta {_iso_utc(cutoff)} (hora de corte exclusiva)"),
             ("Límite de la última vela cerrada (UTC)", report.get("data_cutoff_utc", "No suministrado")),
             ("Se excluyó el intervalo final incompleto", _label((report.get("indicator_methodology") or {}).get("partial_final_interval_excluded", False))),
