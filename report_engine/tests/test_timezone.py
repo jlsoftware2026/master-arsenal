@@ -1,4 +1,4 @@
-"""Regression tests for Dominican local calendar-day semantics."""
+"""Regression tests for Dominican local calendar-day session semantics."""
 from datetime import date, datetime, timedelta, timezone
 import unittest
 
@@ -33,7 +33,7 @@ class DominicanCalendarWindowTests(unittest.TestCase):
         window = local_day_window(date(2026, 11, 16), datetime(2026, 11, 16, 12, 0))
         self.assertEqual(window.end_utc.hour, 16)
 
-    def test_intraday_default_uses_execution_time(self):
+    def test_local_day_window_default_uses_execution_time(self):
         now = datetime(2026, 11, 16, 18, 15, tzinfo=timezone(timedelta(hours=-4)))
         window = local_day_window(date(2026, 11, 16), now=now)
         self.assertTrue(window.is_partial)

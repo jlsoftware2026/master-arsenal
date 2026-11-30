@@ -68,7 +68,8 @@ class AdaptedSkillContractTests(unittest.TestCase):
         text = read_skill("binance-momento-mercado")
         for required in (
             "execution-time America/Santo_Domingo local time",
-            "exact local cutoff",
+            "00:00 UTC",
+            "exact requested cutoff",
             "rolling 24-hour ticker change",
             "Do not predict the rest of the session",
             "snapshot-mercado_YYYY-MM-DD_HH-mm.pdf",

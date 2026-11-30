@@ -1,7 +1,7 @@
-"""Adapter from Binance market-window evidence to local-time PDF reports."""
+"""Adapter from Binance UTC-day evidence to localized PDF reports."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -16,9 +16,7 @@ from .context import collect_market_context
 from .evidence import write_evidence_manifest
 from .us_market_calendar import classify_us_equity_session
 from .us_market_data import collect_us_market_snapshot
-from .timezone import (
-    REPORT_TIMEZONE, LOCAL_TZ, current_local_report_date, local_day_window,
-)
+from .timezone import REPORT_TIMEZONE, LOCAL_TZ
 
 
 def acquire_intraday_evidence(
@@ -33,52 +31,105 @@ def acquire_intraday_evidence(
     now: datetime | None = None,
     account_export_directory: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Acquire Dominican midnight through the exact local cutoff.
+    """Acquire [00:00 UTC, cutoff) for the cutoff's UTC calendar date.
 
-    If no cutoff is provided, execution-time Dominican local time is used.
-    The final incomplete candle is excluded; the requested cutoff remains in
-    the report and evidence manifest.
+    A Dominican local cutoff may be supplied for convenience, but it is
+    converted to UTC before the reporting window is selected. Local timestamps
+    are retained for display and filename compatibility only. The final
+    unfinished candle is excluded while the exact requested cutoff is retained.
     """
     if cutoff_utc is not None and cutoff_local is not None:
         raise ValueError("Specify cutoff_utc or cutoff_local, not both")
-    cutoff_resolution = "explicit_utc_cutoff"
+
     if cutoff_utc is not None:
-        if not isinstance(cutoff_utc, datetime) or cutoff_utc.tzinfo is None or cutoff_utc.utcoffset() != timezone.utc.utcoffset(cutoff_utc):
+        if (not isinstance(cutoff_utc, datetime) or cutoff_utc.tzinfo is None
+                or cutoff_utc.utcoffset() != timedelta(0)):
             raise ValueError("cutoff_utc must be a timezone-aware UTC datetime")
-        resolved_local = cutoff_utc.astimezone(LOCAL_TZ)
-        target_date = report_date_local or resolved_local.date()
-        cutoff = resolved_local
+        cutoff = cutoff_utc.astimezone(timezone.utc)
+        cutoff_resolution = "explicit_utc_cutoff"
     elif cutoff_local is not None:
         cutoff_resolution = "explicit_local_cutoff"
         if not isinstance(cutoff_local, datetime):
             raise ValueError("cutoff_local must be a datetime")
-        resolved_local = cutoff_local.replace(tzinfo=LOCAL_TZ) if cutoff_local.tzinfo is None else cutoff_local.astimezone(LOCAL_TZ)
-        target_date = report_date_local or resolved_local.date()
-        cutoff = resolved_local
+        resolved_local = (
+            cutoff_local.replace(tzinfo=LOCAL_TZ)
+            if cutoff_local.tzinfo is None else cutoff_local.astimezone(LOCAL_TZ)
+        )
+        cutoff = resolved_local.astimezone(timezone.utc)
     else:
         cutoff_resolution = "execution_time_local_default"
         resolved_now = now or datetime.now(LOCAL_TZ)
-        resolved_local = resolved_now.astimezone(LOCAL_TZ) if resolved_now.tzinfo else resolved_now.replace(tzinfo=LOCAL_TZ)
-        target_date = report_date_local or resolved_local.date()
-        cutoff = None
+        resolved_local = (
+            resolved_now.replace(tzinfo=LOCAL_TZ)
+            if resolved_now.tzinfo is None else resolved_now.astimezone(LOCAL_TZ)
+        )
+        cutoff = resolved_local.astimezone(timezone.utc)
 
-    window = local_day_window(target_date, cutoff, now=now if cutoff is None else None)
+    # At an exact UTC midnight, the cutoff closes the preceding UTC calendar day.
+    report_date_utc = (
+        (cutoff - timedelta(milliseconds=1)).date()
+        if cutoff.time() == time.min else cutoff.date()
+    )
+    window_start_utc = datetime.combine(report_date_utc, time.min, tzinfo=timezone.utc)
+    window_end_utc = cutoff
+    day_end_utc = window_start_utc + timedelta(days=1)
+    if window_end_utc <= window_start_utc or window_end_utc > day_end_utc:
+        raise ValueError("The requested cutoff must define one UTC calendar-day window")
+    is_partial = window_end_utc < day_end_utc
+
+    cutoff_local_display = cutoff.astimezone(LOCAL_TZ)
+    window_start_local = window_start_utc.astimezone(LOCAL_TZ)
+    target_date = cutoff_local_display.date()
+    if report_date_local is not None:
+        if isinstance(report_date_local, str):
+            try:
+                report_date_local = date.fromisoformat(report_date_local)
+            except ValueError as exc:
+                raise ValueError("report_date_local must be an ISO-8601 date") from exc
+        if (not isinstance(report_date_local, date) or isinstance(report_date_local, datetime)
+                or report_date_local != target_date):
+            raise ValueError("report_date_local must match the cutoff's Dominican local date")
+
+    window_metadata = {
+        "report_timezone": REPORT_TIMEZONE,
+        "report_date_local": target_date.isoformat(),
+        "requested_report_date_local": target_date.isoformat(),
+        "report_date_utc": report_date_utc.isoformat(),
+        "requested_report_date_utc": report_date_utc.isoformat(),
+        "window_start_local": window_start_local.isoformat(),
+        "cutoff_local": cutoff_local_display.isoformat(),
+        "window_kind": "utc_calendar_day",
+        "is_partial": is_partial,
+        "window_semantics": "[start, cutoff)",
+    }
     report = acquire_market_window(
         client=client,
-        window_start_utc=window.start_utc,
-        cutoff_utc=window.end_utc,
+        window_start_utc=window_start_utc,
+        cutoff_utc=window_end_utc,
         interval=interval,
         market=market,
         symbols=symbols,
-        window_metadata=window.as_dict(),
+        window_metadata=window_metadata,
     )
-    report["cutoff_resolution"] = cutoff_resolution
-    report["requested_report_date_local"] = target_date.isoformat()
-    report["window_start_utc"] = window.start_utc.isoformat().replace("+00:00", "Z")
-    report["cutoff_utc"] = window.end_utc.isoformat().replace("+00:00", "Z")
-    if datetime.now(timezone.utc) < window.end_utc:
+    report.update({
+        "cutoff_resolution": cutoff_resolution,
+        "report_timezone": REPORT_TIMEZONE,
+        "report_date_local": target_date.isoformat(),
+        "requested_report_date_local": target_date.isoformat(),
+        "report_date_utc": report_date_utc.isoformat(),
+        "requested_report_date_utc": report_date_utc.isoformat(),
+        "window_kind": "utc_calendar_day",
+        "window_start_local": window_start_local.isoformat(),
+        "cutoff_local": cutoff_local_display.isoformat(),
+        "window_start_utc": window_start_utc.isoformat().replace("+00:00", "Z"),
+        "cutoff_utc": window_end_utc.isoformat().replace("+00:00", "Z"),
+        "window_semantics": "[start, cutoff)",
+        "is_partial": is_partial,
+    })
+    if datetime.now(timezone.utc) < window_end_utc:
         raise ValueError("Local system clock is behind the requested cutoff; refusing to misstate generation time")
-    context = collect_market_context(window.start_utc, window.end_utc)
+
+    context = collect_market_context(window_start_utc, window_end_utc)
     report.update(context)
     report["generated_at_utc"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     report["news_context"] = context["news"]
@@ -87,13 +138,13 @@ def acquire_intraday_evidence(
             symbol: item.get("derivatives", {}) for symbol, item in report["symbols"].items()
         }
     account_evidence = collect_binance_account_exports(
-        account_export_directory, window.start_utc, window.end_utc
+        account_export_directory, window_start_utc, window_end_utc
     )
     report["binance_account_data"] = account_evidence
     report["binance_account_data_status"] = account_evidence["status"]
     report["us_equity_market_data_status"] = "not_integrated"
-    calendar_evidence = classify_us_equity_session(window.end_utc)
-    market_evidence = collect_us_market_snapshot(window.end_utc)
+    calendar_evidence = classify_us_equity_session(window_end_utc)
+    market_evidence = collect_us_market_snapshot(window_end_utc)
     report["us_equity_calendar"] = calendar_evidence
     report["us_equity_market_data"] = market_evidence
     report["us_equity_market_data_status"] = market_evidence["status"]
@@ -102,10 +153,10 @@ def acquire_intraday_evidence(
         else "not_available"
     )
     report["us_equity_calendar_reference"] = "exact_intraday_cutoff"
-    report["comparison_basis"] = "Día calendario dominicano; el cambio del ticker móvil de 24 horas se muestra por separado."
+    report["comparison_basis"] = "Día calendario UTC; el cambio del ticker móvil de 24 horas se muestra por separado."
     report["limitations"] = (
         "La actividad de cuenta se importa solo desde CSV de historial de transacciones con esquema admitido. Sin exportaciones válidas no hay datos privados; este módulo no calcula patrimonio, PnL no realizado, costo base completo ni rentabilidad ajustada por flujos. "
-         "Las cotizaciones bursátiles son best-effort desde Yahoo Finance, pueden estar retrasadas o incompletas y no constituyen un feed de ejecución; amplitud y líderes/rezagados por acción no están incluidos. El calendario XNYS clasifica horarios/feriados, pero no aporta precios. "
+        "Las cotizaciones bursátiles son best-effort desde Yahoo Finance, pueden estar retrasadas o incompletas y no constituyen un feed de ejecución; amplitud y líderes/rezagados por acción no están incluidos. El calendario XNYS clasifica horarios/feriados, pero no aporta precios. "
         + market_evidence.get("limitations", "No se suministraron limitaciones del proveedor bursátil.") + " "
         + account_evidence.get("limitations", "No se suministraron limitaciones de la exportación de cuenta.") + " "
         + context["context_limitations"]
@@ -131,8 +182,8 @@ def acquire_intraday_evidence(
         "no representados en los feeds configurados pueden invalidar estos niveles de referencia."
     )
     summary_points = [
-        f"Ventana intradía local: {target_date.isoformat()} desde medianoche hasta {window.end_local.isoformat()} ({REPORT_TIMEZONE}); "
-        f"el corte es exclusivo y no se incluyen velas posteriores."
+        f"Ventana intradía UTC: {report_date_utc.isoformat()} desde 00:00 UTC hasta {window_end_utc.isoformat()} (corte exclusivo); "
+        f"referencia local {window_start_local.isoformat()} a {cutoff_local_display.isoformat()} ({REPORT_TIMEZONE})."
     ]
     for symbol in ("BTCUSDT", "ETHUSDT"):
         item = report["symbols"][symbol]
@@ -140,7 +191,7 @@ def acquire_intraday_evidence(
         change = performance.get("change_percent")
         change_text = f"{change}%" if change is not None else "no disponible"
         summary_points.append(
-            f"{symbol}: variación observada desde medianoche {change_text}; "
+            f"{symbol}: variación observada desde 00:00 UTC {change_text}; "
             f"rango {performance.get('low', 'N/D')}–{performance.get('high', 'N/D')}; "
             f"último cierre completo {performance.get('close', 'N/D')}."
         )
@@ -151,7 +202,7 @@ def acquire_intraday_evidence(
         change_24h = ticker_data.get("priceChangePercent") if isinstance(ticker_data, dict) else None
         ticker_parts.append(f"{symbol}: {change_24h}%" if change_24h is not None else f"{symbol}: no disponible")
     summary_points.append(
-        "Variación móvil de 24 horas, separada del rendimiento desde medianoche local: " + "; ".join(ticker_parts) + "."
+        "Variación móvil de 24 horas, separada del rendimiento desde 00:00 UTC: " + "; ".join(ticker_parts) + "."
     )
     indicator_parts = []
     for symbol in ("BTCUSDT", "ETHUSDT"):
@@ -160,7 +211,7 @@ def acquire_intraday_evidence(
         indicator_parts.append(
             f"{symbol} EMA20={indicators.get('ema_20', 'N/D')}, "
             f"EMA50={indicators.get('ema_50', 'N/D')}, RSI14={indicators.get('rsi_14', 'N/D')} "
-            f"({item.get('candle_count', 0)} velas locales)"
+            f"({item.get('candle_count', 0)} velas UTC)"
         )
     summary_points.append("Indicadores y cobertura de velas: " + "; ".join(indicator_parts) + ".")
     feeds = report.get("context_sources") or []
@@ -201,10 +252,10 @@ def acquire_intraday_evidence(
         + f" Actividad de cuenta Binance: {account_evidence['events_in_window']} eventos en "
         f"{account_evidence['file_count']} archivos; estado {account_evidence['status']}. "
         + " Amplitud bursátil y líderes/rezagados por acción no disponibles; no se infiere patrimonio ni rentabilidad de cartera."
+        + sector_summary
     )
     report["executive_summary"] = summary_points
     return report
-
 
 def generate_intraday_snapshot_pdf(
     client: BinancePublicClient,
@@ -217,7 +268,7 @@ def generate_intraday_snapshot_pdf(
     cutoff_local: datetime | None = None,
     account_export_directory: Path | str | None = None,
 ) -> Path:
-    """Acquire, validate, and render a Dominican local-day intraday PDF."""
+    """Acquire, validate, and render a UTC-day intraday PDF."""
     evidence = acquire_intraday_evidence(
         client, cutoff_utc=cutoff_utc, interval=interval, market=market,
         cutoff_local=cutoff_local, account_export_directory=account_export_directory,

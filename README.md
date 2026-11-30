@@ -29,7 +29,10 @@ Requires Python 3.11+.
 python -m pip install -e .
 ma-binance snapshot --symbols BTCUSDT ETHUSDT --interval 1h --limit 250 --market spot --output snapshot.json
 ma-binance snapshot --symbols BTCUSDT ETHUSDT --interval 1h --limit 250 --market usdm --output futures.json
+ma-binance verify-evidence <bundle-directory>
 ```
+
+By default, each snapshot command also writes an immutable evidence bundle to the user's persistent workspace data directory. The command prints the bundle directory and SHA-256. Use `--evidence-dir` to choose another location or `--no-evidence` to disable bundle creation for a specific run.
 
 ## Windows packaging prototype
 
@@ -38,7 +41,7 @@ The Phase 4 branch contains an initial Windows x64 packaging prototype:
 - `packaging/windows/MASTER-ARSENAL.iss` compiles a per-user Windows installer with Inno Setup 6.
 - `.github/workflows/windows-package.yml` builds and smoke-tests the installer on Windows Server 2022 and 2025 GitHub runners.
 - The packaged application bundles its Python runtime; end users do not install Python or pip.
-- The current repository has no Java source or JAR dependency, so this Python-first package does not bundle an unused Java runtime.
+- The current repository has no Java source or JAR dependency, so this Python-first package does not bundle an unused Java runtime. The workflow also produces a versioned portable ZIP, extracts and hash-verifies its payload against the embedded release manifest, and uploads it alongside the installer with a SHA256 manifest covering both artifacts.
 - Live market research requires internet access. A provider/network failure must not be represented as a successful live-data result.
 
 Build from a Windows x64 development machine with Python 3.11+ and Inno Setup 6:

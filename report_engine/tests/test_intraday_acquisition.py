@@ -10,7 +10,7 @@ from binance_data_engine.models import Candle
 from report_engine.acquisition import acquire_intraday_evidence, generate_intraday_snapshot_pdf
 
 
-START = datetime(2026, 11, 12, 4, tzinfo=timezone.utc)
+START = datetime(2026, 11, 13, 0, tzinfo=timezone.utc)
 CUTOFF = datetime(2026, 11, 13, 3, tzinfo=timezone.utc)
 
 
@@ -79,7 +79,7 @@ class IntradayAcquisitionTests(unittest.TestCase):
         self.context.stop()
         self.market.stop()
 
-    def test_acquires_local_day_candles_for_core_symbols(self):
+    def test_acquires_utc_day_candles_for_core_symbols(self):
         report = acquire_intraday_evidence(FakeClient(), CUTOFF, "1h")
         self.assertEqual(report["data_status"], "partial")
         self.assertEqual(report["us_equity_calendar"]["status"], "ok")
@@ -87,23 +87,28 @@ class IntradayAcquisitionTests(unittest.TestCase):
         self.assertEqual(report["us_equity_calendar_reference"], "exact_intraday_cutoff")
         for symbol in ("BTCUSDT", "ETHUSDT"):
             item = report["symbols"][symbol]
-            self.assertEqual(item["candle_count"], 23)
-            self.assertEqual(item["expected_candle_count"], 23)
+            self.assertEqual(item["candle_count"], 3)
+            self.assertEqual(item["expected_candle_count"], 3)
             self.assertEqual(item["last_close_time_utc"], "2026-11-13T02:59:59.999000Z")
             self.assertEqual(item["indicator_history"]["candle_count"], 250)
             self.assertIsNotNone(item["indicators"]["ema_200"])
+        self.assertEqual(report["report_date_utc"], "2026-11-13")
+        self.assertEqual(report["window_start_utc"], "2026-11-13T00:00:00Z")
+        self.assertEqual(report["window_start_local"], "2026-11-12T20:00:00-04:00")
 
     def test_omitted_cutoff_uses_execution_time_in_dominican_timezone(self):
-        now = datetime(2026, 11, 12, 20, 15, tzinfo=timezone(timedelta(hours=-4)))
+        now = datetime(2026, 11, 12, 21, 15, tzinfo=timezone(timedelta(hours=-4)))
         report = acquire_intraday_evidence(FakeClient(), now=now)
         self.assertEqual(report["report_date_local"], "2026-11-12")
-        self.assertEqual(report["cutoff_local"], "2026-11-12T20:15:00-04:00")
-        self.assertEqual(report["cutoff_utc"], "2026-11-13T00:15:00Z")
-        self.assertEqual(report["data_cutoff_utc"], "2026-11-13T00:00:00Z")
+        self.assertEqual(report["cutoff_local"], "2026-11-12T21:15:00-04:00")
+        self.assertEqual(report["cutoff_utc"], "2026-11-13T01:15:00Z")
+        self.assertEqual(report["report_date_utc"], "2026-11-13")
+        self.assertEqual(report["window_start_utc"], "2026-11-13T00:00:00Z")
+        self.assertEqual(report["data_cutoff_utc"], "2026-11-13T01:00:00Z")
         self.assertTrue(report["is_partial"])
 
     def test_missing_candle_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "expected 23 candles, received 22"):
+        with self.assertRaisesRegex(ValueError, "expected 3 candles, received 2"):
             acquire_intraday_evidence(FakeClient(missing=True), CUTOFF, "1h")
 
     def test_incomplete_pagination_is_rejected(self):
@@ -115,7 +120,7 @@ class IntradayAcquisitionTests(unittest.TestCase):
         report = acquire_intraday_evidence(FakeClient(), requested, "1h")
         self.assertEqual(report["cutoff_utc"], requested.isoformat().replace("+00:00", "Z"))
         self.assertEqual(report["data_cutoff_utc"], CUTOFF.isoformat().replace("+00:00", "Z"))
-        self.assertEqual(report["symbols"]["BTCUSDT"]["candle_count"], 23)
+        self.assertEqual(report["symbols"]["BTCUSDT"]["candle_count"], 3)
 
     def test_end_to_end_workflow_writes_pdf_from_acquired_evidence(self):
         with TemporaryDirectory() as temp:
