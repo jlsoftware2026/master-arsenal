@@ -43,7 +43,7 @@ This is an initial implementation candidate, not production-certified. Do not us
 - Added endpoint-specific weight estimates for Spot klines and USDⓈ-M standard/mark/index klines.
 - Added a conservative per-client 60-second rolling request-weight budget, response-header observation, and exchangeInfo rate-limit ceiling reduction.
 - Offline tests added for weight tiers, local budget rollover, response-header feedback, and exchange-info limit parsing.
-- Special per-route quotas (including funding history) and cross-process/IP-wide quota coordination remain unimplemented. Live Binance verification remains separate from fixture tests.
+- Cross-process/IP-wide quota coordination remains unimplemented; the governors can reserve capacity only for requests issued through this client instance. Live Binance verification remains separate from fixture tests.
 
 ## USDⓈ-M Futures normalization update — 2026-11-30
 - Added typed, Decimal-preserving normalization for current premium index, current/historical open interest, funding history, global account positioning, basis, and mark/index price klines.
@@ -73,3 +73,9 @@ This is an initial implementation candidate, not production-certified. Do not us
 - Added five-minute route governors for the documented USDⓈ-M funding-rate, historical open-interest, and global account-ratio quotas. Funding-rate requests with limit <=200 share the fundingInfo quota group; requests with limit >200 use the separate 100/5-minute quota.
 - Every retry attempt consumes a route-quota slot. A 20% reserve is maintained by default.
 - Offline tests cover header-baseline reconciliation, route-group selection, quota waiting, and provenance metadata. The governor is per client and cannot account for unrelated processes sharing the same IP.
+
+
+## Portable Windows package workflow — 2026-11-30
+- The Windows packaging workflow creates a versioned portable ZIP from the self-contained Local Engine and Binance Engine folders.
+- Before upload, it extracts the ZIP, checks the embedded release-manifest version against `pyproject.toml`, verifies every recorded payload SHA-256, and runs packaged Local Engine, Binance Engine, and `verify-evidence` CLI smoke checks.
+- The uploaded artifact includes the portable ZIP, the Inno Setup installer, and a SHA256 manifest covering both distributables. The workflow must pass on both Windows runner versions before the artifact is treated as verified.

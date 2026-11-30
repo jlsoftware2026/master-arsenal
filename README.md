@@ -41,7 +41,7 @@ The Phase 4 branch contains an initial Windows x64 packaging prototype:
 - `packaging/windows/MASTER-ARSENAL.iss` compiles a per-user Windows installer with Inno Setup 6.
 - `.github/workflows/windows-package.yml` builds and smoke-tests the installer on Windows Server 2022 and 2025 GitHub runners.
 - The packaged application bundles its Python runtime; end users do not install Python or pip.
-- The current repository has no Java source or JAR dependency, so this Python-first package does not bundle an unused Java runtime.
+- The current repository has no Java source or JAR dependency, so this Python-first package does not bundle an unused Java runtime. The workflow also produces a versioned portable ZIP, extracts and hash-verifies its payload against the embedded release manifest, and uploads it alongside the installer with a SHA256 manifest covering both artifacts.
 - Live market research requires internet access. A provider/network failure must not be represented as a successful live-data result.
 
 Build from a Windows x64 development machine with Python 3.11+ and Inno Setup 6:

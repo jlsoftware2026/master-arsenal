@@ -170,7 +170,7 @@ jobs:
           }
           $Manifest | ConvertTo-Json -Depth 6 | Set-Content dist\installer\SHA256-manifest.json -Encoding utf8
 
-      - name: Upload Windows installer prototype
+      - name: Upload Windows installer and portable ZIP
         uses: actions/upload-artifact@v4
         with:
           name: MASTER-ARSENAL-Windows-${{ matrix.os }}
