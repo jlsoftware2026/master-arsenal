@@ -4,6 +4,12 @@ from datetime import datetime, timezone
 from typing import Any
 from .client import BinancePublicClient
 from .indicators import atr, bollinger, ema, macd, rsi, sma
+from .futures import (
+    normalize_basis_history, normalize_funding_history,
+    normalize_global_long_short_ratio, normalize_open_interest,
+    normalize_open_interest_history, normalize_premium_index,
+    normalize_price_klines,
+)
 from .validation import validate_candles
 
 CORE_SYMBOLS = ("BTCUSDT", "ETHUSDT")
@@ -33,19 +39,60 @@ def analyze_candles(candles) -> dict[str, Any]:
             "volume_sma_20":_last(sma(volumes,20)),
             "warmup_note":"Null means insufficient candles for the indicator warm-up."}
 
-def acquire_derivatives_context(client, symbol: str, interval: str = "1h") -> dict[str, Any]:
-    """Capture optional USD-M Futures context without failing the whole market report."""
+def _capture_normalized(client, operation, normalizer):
+    """Retain the original payload and attach a typed, JSON-safe normalization."""
+    result = _capture(client, operation)
+    if result["status"] != "ok":
+        return result
+    try:
+        normalized = normalizer(result["data"])
+        if isinstance(normalized, list):
+            normalized = [item.to_dict() if hasattr(item, "to_dict") else item
+                          for item in normalized]
+        elif hasattr(normalized, "to_dict"):
+            normalized = normalized.to_dict()
+        result["normalized"] = normalized
+        result["normalization_status"] = "ok"
+    except Exception as exc:
+        result["normalization_status"] = "invalid_schema"
+        result["normalization_error"] = f"{type(exc).__name__}: {exc}"
+    return result
+
+
+def acquire_derivatives_context(client, symbol: str, interval: str = "1h",
+                                period: str = "1h", history_limit: int = 30,
+                                funding_limit: int = 100) -> dict[str, Any]:
+    """Capture and normalize public USD-M Futures context independently per endpoint."""
     symbol = symbol.upper()
-    pair = symbol.removesuffix("USDT") + "USDT"
+    # USDⓈ-M basis and index-price endpoints accept the trading pair itself.
+    pair = symbol
     return {
-        "premium_index": _capture(client, lambda: client.get_premium_index(symbol)),
-        "open_interest_current": _capture(client, lambda: client.get_open_interest(symbol)),
-        "open_interest_history_1h": _capture(client, lambda: client.get_open_interest_history(symbol, "1h", 30)),
-        "funding_rate_history": _capture(client, lambda: client.get_funding_rate_history(symbol, 100)),
-        "global_long_short_account_ratio_1h": _capture(client, lambda: client.get_global_long_short_ratio(symbol, "1h", 30)),
-        "basis_1h": _capture(client, lambda: client.get_basis(pair, "PERPETUAL", "1h", 30)),
-        "mark_price_klines": _capture(client, lambda: client.get_mark_price_klines(symbol, interval, 250)),
-        "index_price_klines": _capture(client, lambda: client.get_index_price_klines(pair, interval, 250)),
+        "premium_index": _capture_normalized(
+            client, lambda: client.get_premium_index(symbol), normalize_premium_index),
+        "open_interest_current": _capture_normalized(
+            client, lambda: client.get_open_interest(symbol), normalize_open_interest),
+        "open_interest_history_1h": _capture_normalized(
+            client, lambda: client.get_open_interest_history(symbol, period, history_limit),
+            normalize_open_interest_history),
+        "funding_rate_history": _capture_normalized(
+            client, lambda: client.get_funding_rate_history(symbol, funding_limit),
+            normalize_funding_history),
+        "global_long_short_account_ratio_1h": _capture_normalized(
+            client, lambda: client.get_global_long_short_ratio(symbol, period, history_limit),
+            normalize_global_long_short_ratio),
+        "basis_1h": _capture_normalized(
+            client, lambda: client.get_basis(pair, "PERPETUAL", period, history_limit),
+            normalize_basis_history),
+        "mark_price_klines": _capture_normalized(
+            client, lambda: client.get_mark_price_klines(symbol, interval, 250),
+            lambda rows: normalize_price_klines(rows, symbol, interval, "mark_price")),
+        "index_price_klines": _capture_normalized(
+            client, lambda: client.get_index_price_klines(pair, interval, 250),
+            lambda rows: normalize_price_klines(rows, pair, interval, "index_price")),
+        "liquidations": {
+            "status": "unavailable",
+            "reason": "No complete historical liquidation series is integrated from public REST data; aggregate liquidation totals are not inferred.",
+        },
     }
 
 def build_snapshot(client: BinancePublicClient, symbols=CORE_SYMBOLS, interval: str="1h",
@@ -70,14 +117,7 @@ def build_snapshot(client: BinancePublicClient, symbols=CORE_SYMBOLS, interval: 
             "response_metadata":dict(client.last_response_metadata),
             "ticker_24h":_capture(client,lambda:client.get_24h_ticker(symbol,market))}
         if include_derivatives and market=="usdm":
-            pair=symbol.removesuffix("USDT")+"USDT"
-            result["symbols"][symbol]["derivatives"]={
-                "premium_index":_capture(client,lambda:client.get_premium_index(symbol)),
-                "open_interest_current":_capture(client,lambda:client.get_open_interest(symbol)),
-                "open_interest_history_1h":_capture(client,lambda:client.get_open_interest_history(symbol,"1h",30)),
-                "funding_rate_history":_capture(client,lambda:client.get_funding_rate_history(symbol,100)),
-                "global_long_short_account_ratio_1h":_capture(client,lambda:client.get_global_long_short_ratio(symbol,"1h",30)),
-                "basis_1h":_capture(client,lambda:client.get_basis(pair,"PERPETUAL","1h",30)),
-                "mark_price_klines":_capture(client,lambda:client.get_mark_price_klines(symbol,interval,min(limit,1500))),
-                "index_price_klines":_capture(client,lambda:client.get_index_price_klines(pair,interval,min(limit,1500)))}
+            result["symbols"][symbol]["derivatives"] = acquire_derivatives_context(
+                client, symbol, interval=interval, period="1h",
+                history_limit=30, funding_limit=100)
     return result
