@@ -60,6 +60,9 @@ jobs:
       - name: Install and verify packaged application
         shell: pwsh
         run: |
+          $VersionScript = "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          $ProjectVersion = (& python -c $VersionScript).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($ProjectVersion)) { throw "Could not read project version from pyproject.toml." }
           $Installer = Get-ChildItem dist\installer\*.exe | Select-Object -First 1
           if (-not $Installer) { throw "Installer artifact was not created." }
           $InstallDir = Join-Path $env:TEMP "MASTER-ARSENAL-package-smoke"
