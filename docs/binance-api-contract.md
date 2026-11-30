@@ -53,3 +53,13 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 - The 200-day USDⓈ-M chunk size is a conservative client-side pagination chunk; the current endpoint reference documents a 1,500-row maximum but does not state a 200-day maximum for /fapi/v1/klines.
 - Special route quotas such as /fapi/v1/fundingRate (500 requests/5 minutes when limit ≤ 200, 100/5 minutes when limit > 200), and the 1,000 requests/5-minute limits on historical open-interest and global positioning statistics, are not yet proactively scheduled by the local weight governor. They remain subject to Binance 429/418 enforcement and bounded Retry-After handling.
 - Additional implemented single-symbol endpoint estimates: Spot exchangeInfo 20, Spot 24-hour ticker 2 (80 without a symbol), USDⓈ-M 24-hour ticker 1 (40 without a symbol), and USDⓈ-M premiumIndex 1 (10 without a symbol).
+
+## Normalized USDⓈ-M Futures data
+- The engine keeps each original Binance response under data and adds a JSON-safe normalized representation under normalized. Numeric strings are parsed as Decimal and serialized back to decimal strings; millisecond timestamps become UTC ISO-8601 strings.
+- Current premium-index context separates mark price, index price, estimated settle price, latest funding rate, interest rate, next funding time, and observation time.
+- Funding records preserve the fractional fundingRate, associated markPrice when present, fundingTime, and rateType (Regular or Special). A rate of 0.0001 remains 0.0001 internally; presentation layers may format it as 0.01%.
+- Current open interest and historical sumOpenInterest / sumOpenInterestValue are preserved as separate Binance fields without assuming contract-unit conversions. Historical OI statistics cover only the latest month; no-trade periods are omitted.
+- Global long/short account ratios represent all traders' accounts, not top-trader positions. longAccount and shortAccount remain fractions; longShortRatio remains the reported ratio.
+- Basis records preserve absolute basis, basisRate, annualizedBasisRate, indexPrice, futuresPrice, contractType, and period-start timestamp as distinct fields. Rates are not multiplied or relabeled as percentages.
+- Mark-price and index-price klines are normalized as price-only candles with UTC open/close times and Decimal OHLC values.
+- Liquidation data is explicitly marked unavailable in this REST snapshot. The engine does not infer aggregate liquidations from incomplete or partial event streams.
