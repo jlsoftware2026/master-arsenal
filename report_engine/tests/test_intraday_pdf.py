@@ -11,12 +11,15 @@ from report_engine.audit import audit_market_report_artifact
 
 def fixture():
     return {
-        "window_start_utc": "2026-11-13T04:00:00Z",
+        "window_start_utc": "2026-11-13T00:00:00Z",
+        "report_date_utc": "2026-11-13",
+        "requested_report_date_utc": "2026-11-13",
+        "window_kind": "utc_calendar_day",
         "report_timezone": "America/Santo_Domingo",
         "report_date_local": "2026-11-13",
         "requested_report_date_local": "2026-11-13",
         "cutoff_resolution": "explicit_utc_cutoff",
-        "window_start_local": "2026-11-13T00:00:00-04:00",
+        "window_start_local": "2026-11-12T20:00:00-04:00",
         "cutoff_local": "2026-11-13T12:30:00-04:00",
         "is_partial": True,
         "window_semantics": "[start, cutoff)",
@@ -30,7 +33,7 @@ def fixture():
         "binance_account_data_status": "unavailable",
         "us_equity_market_data_status": "not_integrated",
         "us_equity_session_state": "not_available",
-        "comparison_basis": "Ventana del día local; el período móvil de 24 horas es distinto",
+        "comparison_basis": "Ventana del día UTC; el período móvil de 24 horas es distinto",
         "macro_context": "No hay contexto macroeconómico en este fixture.",
         "news_context": "No hay noticias en este fixture.",
         "provenance": [{"source": "Binance", "retrieved_at_utc": "2026-11-13T16:30:30Z", "note": "Fixture"}],
@@ -46,9 +49,9 @@ def fixture():
         ],
         "symbols": {
             symbol: {
-                "candle_count": 12,
-                "first_open_time_utc": "2026-11-13T04:00:00Z",
-                "last_close_time_utc": "2026-11-13T15:59:59Z",
+                "candle_count": 16,
+                "first_open_time_utc": "2026-11-13T00:00:00Z",
+                "last_close_time_utc": "2026-11-13T15:59:59.999Z",
                 "ticker_24h": {"priceChangePercent": "1.2"},
                 "response_metadata": {"retrieved_at_utc": "2026-11-13T16:30:30Z"},
                 "indicators": {"ema_20": 100, "rsi_14": 55.2, "macd": {"line": 1.1}},
@@ -91,6 +94,23 @@ class IntradayPdfTests(unittest.TestCase):
             self.assertIn(b"%%EOF", payload[-2048:])
             self.assertGreater(len(payload), 1000)
 
+    def test_accepts_exactly_completed_utc_day_at_next_midnight(self):
+        data = fixture()
+        data["cutoff_utc"] = "2026-11-14T00:00:00Z"
+        data["cutoff_local"] = "2026-11-13T20:00:00-04:00"
+        data["is_partial"] = False
+        data["generated_at_utc"] = "2026-11-14T00:01:00Z"
+        data["data_cutoff_utc"] = "2026-11-14T00:00:00Z"
+        for item in data["symbols"].values():
+            item["candle_count"] = 24
+            item["last_close_time_utc"] = "2026-11-13T23:59:59.999Z"
+        with TemporaryDirectory() as temp:
+            artifact = build_intraday_snapshot_pdf(data, temp)
+            import pymupdf as fitz
+            with fitz.open(artifact) as document:
+                extracted = " ".join(page.get_text("text") for page in document)
+            self.assertIn("DÍA UTC COMPLETO", extracted)
+
     def test_intraday_pdf_passes_independent_content_and_localization_audit(self):
         with TemporaryDirectory() as temp:
             artifact = build_intraday_snapshot_pdf(fixture(), temp)
@@ -118,7 +138,7 @@ class IntradayPdfTests(unittest.TestCase):
 
     def test_rejects_local_timestamp_that_violates_iana_timezone_rules(self):
         data = fixture()
-        data["window_start_local"] = "2026-11-13T01:00:00-03:00"
+        data["window_start_local"] = "2026-11-12T21:00:00-03:00"
         data["cutoff_local"] = "2026-11-13T13:30:00-03:00"
         with TemporaryDirectory() as temp:
             with self.assertRaisesRegex(ValueError, "IANA America/Santo_Domingo"):
@@ -126,9 +146,10 @@ class IntradayPdfTests(unittest.TestCase):
 
     def test_rejects_wrong_window_start(self):
         data = fixture()
-        data["window_start_utc"] = "2026-11-13T05:00:00Z"
+        data["window_start_utc"] = "2026-11-13T01:00:00Z"
+        data["window_start_local"] = "2026-11-12T21:00:00-04:00"
         with TemporaryDirectory() as temp:
-            with self.assertRaisesRegex(ValueError, "Local and UTC"):
+            with self.assertRaisesRegex(ValueError, "00:00 UTC"):
                 build_intraday_snapshot_pdf(data, temp)
 
     def test_rejects_candle_closing_after_exclusive_cutoff(self):

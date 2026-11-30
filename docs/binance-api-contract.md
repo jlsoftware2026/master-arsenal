@@ -40,6 +40,14 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 - HTTP 418/429 and transient 5xx/network errors receive bounded retries. Retry-After is honored when present; otherwise exponential backoff is used.
 - Successful responses retain available used-weight headers and retrieval timestamps.
 
+## Reporting-window adapters
+- **Apertura** retains the previous completed Dominican local calendar session.
+- **Cierre** retains the just-closed/current Dominican local calendar session and exact cutoff.
+- **Momento** uses the UTC calendar date containing the cutoff and acquires the half-open window `[00:00 UTC, cutoff_utc)`. A supplied Dominican local cutoff is converted to UTC before the window is selected. If the cutoff is exactly 00:00 UTC, the preceding UTC day is treated as complete.
+- Dominican local timestamps are preserved for display and the existing local-date PDF filename. They do not determine Momento's Binance acquisition start.
+- The exact requested cutoff is preserved; the final unfinished candle is excluded and `data_cutoff_utc` records the last fully closed interval boundary. Indicator warm-up candles remain separate from report-window statistics.
+- **Revisión** independently verifies the UTC start date, cutoff, raw candles, pagination completeness, indicator recalculation, and PDF/evidence-manifest integrity.
+
 ## Caveats
 - A successful HTTP response does not prove the data is complete, fresh enough for a specific report, or free of candle gaps. Validation warnings must be reviewed by the report skill.
 - A live endpoint can reject a symbol, period, or market-specific parameter. Such a result must remain explicitly unavailable.

@@ -431,7 +431,7 @@ def audit_market_report_artifact(path: str | Path, report_type: str) -> dict[str
             "BTCUSDT", "ETHUSDT", "Indicador técnico", "Validación de datos", "Contexto macroeconómico", "Noticias relevantes",
             "Escenario alcista / largo", "Escenario bajista / corto",
             "Fuentes y notas de procedencia", "Registro de consulta de fuentes macro/noticias", "URL del feed", "UTC", "Aviso",
-            "America/Santo_Domingo", "Ventana de análisis local", "DÍA LOCAL PARCIAL",
+            "America/Santo_Domingo", "Ventana UTC", "DÍA UTC",
             "Estado de la sesión bursátil estadounidense", "Base de comparación", "Análisis de la cuenta Binance",
             "Cobertura del mercado bursátil estadounidense", "Límite de la última vela cerrada (UTC)",
             "Hora de corte ET", "Generado en hora local", "Generado en ET",

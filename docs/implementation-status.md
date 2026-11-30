@@ -36,6 +36,13 @@ Additional local checks:
 - PDF generation, chart rendering, and full report-skill execution.
 - Exact parity with the original Claude .skill files. Their original detailed parameters/checklists have not been recovered.
 
+## Momento UTC-day adapter update — 2026-11-30
+- The report-engine acquisition path now selects 00:00 UTC on the cutoff's UTC calendar date; local cutoff input is converted to UTC and retained only as presentation metadata.
+- Exact cutoff and last fully closed candle boundary remain separate. Incomplete final intervals are excluded.
+- PDF input validation and Revisión manifest checks now verify `report_date_utc`, `window_kind=utc_calendar_day`, and the UTC midnight boundary.
+- Apertura and Cierre retain their existing Dominican local-calendar windows; no reporting module was merged or redefined.
+- Automated offline verification for this change is pending the current GitHub Actions run. No live Binance integration is claimed by this change.
+
 ## Release posture
 This is an initial implementation candidate, not production-certified. Do not use its output as a trading signal without independent review, live data verification, and risk controls.
 

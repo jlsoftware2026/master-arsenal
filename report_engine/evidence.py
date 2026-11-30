@@ -6,7 +6,7 @@ import json
 import math
 import os
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -53,6 +53,9 @@ def _window_manifest(report: dict[str, Any], report_type: str) -> dict[str, Any]
     return {
         "report_timezone": report.get("report_timezone"),
         "report_date_local": report.get("report_date_local"),
+        "report_date_utc": report.get("report_date_utc"),
+        "requested_report_date_utc": report.get("requested_report_date_utc"),
+        "window_kind": report.get("window_kind"),
         "window_start_local": report.get("window_start_local"),
         "cutoff_local": report.get("cutoff_local"),
         "window_start_utc": report.get(start_key),
@@ -233,19 +236,44 @@ def audit_evidence_manifest(path: str | Path, workspace_root: str | Path) -> dic
                     or local_cutoff.replace(tzinfo=None) != expected_local_cutoff.replace(tzinfo=None)
                     or local_cutoff.utcoffset() != expected_local_cutoff.utcoffset()):
                 findings.append("Local timestamps do not match the IANA America/Santo_Domingo rules.")
-            if local_start.date() != report_date or local_start.time().isoformat() != "00:00:00":
-                findings.append("Local report start is not midnight on report_date_local.")
+            if not isinstance(report.get("is_partial"), bool):
+                findings.append("Report is_partial must be an explicit boolean.")
             partial = report.get("is_partial") is True
-            if partial:
+            if report_type == "intraday":
+                try:
+                    report_date_utc = date.fromisoformat(report.get("report_date_utc", ""))
+                    requested_date_utc = report.get("requested_report_date_utc")
+                except (TypeError, ValueError):
+                    report_date_utc = None
+                    requested_date_utc = None
+                if report.get("window_kind") != "utc_calendar_day":
+                    findings.append("Intraday report does not declare a UTC calendar-day window.")
+                if report_date_utc is None or start != datetime.combine(
+                    report_date_utc, time.min, tzinfo=timezone.utc
+                ):
+                    findings.append("Intraday report does not start at 00:00 UTC on report_date_utc.")
+                utc_day_end = start + timedelta(days=1)
+                if end > utc_day_end:
+                    findings.append("Intraday cutoff exceeds the end of its UTC calendar day.")
+                if partial and end >= utc_day_end:
+                    findings.append("Partial UTC-day report reaches or exceeds the next UTC midnight.")
+                if not partial and end != utc_day_end:
+                    findings.append("Complete UTC-day report does not end at the next UTC midnight.")
+                if requested_date_utc != (report_date_utc.isoformat() if report_date_utc else None):
+                    findings.append("Intraday requested UTC date does not match report_date_utc.")
                 if local_cutoff.date() != report_date:
-                    findings.append("Partial local-day report cutoff is outside report_date_local.")
+                    findings.append("Intraday local report date does not match the local cutoff date.")
             else:
-                if local_cutoff.date() != report_date + timedelta(days=1) or local_cutoff.time().isoformat() != "00:00:00":
-                    findings.append("Completed local-day report does not end at the next local midnight.")
-            if report_type == "opening" and partial:
-                findings.append("Opening reference day must be a completed local calendar day.")
-            if report_type == "intraday" and not partial:
-                findings.append("Intraday snapshot must be a partial local-day window.")
+                if local_start.date() != report_date or local_start.time() != time.min:
+                    findings.append("Local report start is not midnight on report_date_local.")
+                if partial:
+                    if local_cutoff.date() != report_date:
+                        findings.append("Partial local-day report cutoff is outside report_date_local.")
+                else:
+                    if local_cutoff.date() != report_date + timedelta(days=1) or local_cutoff.time() != time.min:
+                        findings.append("Completed local-day report does not end at the next local midnight.")
+                if report_type == "opening" and partial:
+                    findings.append("Opening reference day must be a completed local calendar day.")
             resolution = report.get("cutoff_resolution")
             requested_date_text = report.get("requested_report_date_local")
             if report_type == "opening":

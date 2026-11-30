@@ -1,26 +1,26 @@
 ---
 name: binance-momento-mercado
-description: 'Informe de mercado a una hora concreta o snapshot intradía. Activar cuando el usuario diga “momento específico del mercado”, “estado del mercado ahora”, “resumen a esta hora”, “snapshot intradía” o solicite el comportamiento del día hasta una hora indicada. El análisis empieza al inicio del día local y termina en la hora de corte solicitada.'
-version: 1.6.0
-last_reviewed: 2026-11-17
+description: 'Informe de mercado a una hora concreta o snapshot intradía. Activar cuando el usuario diga “momento específico del mercado”, “estado del mercado ahora”, “resumen a esta hora”, “snapshot intradía” o solicite el comportamiento del día hasta una hora indicada. El análisis empieza a las 00:00 UTC de la fecha UTC del corte y termina en la hora de corte solicitada.'
+version: 1.7.0
+last_reviewed: 2026-11-30
 ---
 
 # binance-momento-mercado
 
 ## Purpose
-Generate a detailed intraday PDF snapshot from Dominican local midnight through an exact local cutoff, excluding any unfinished candle.
+Generate a detailed intraday PDF snapshot from 00:00 UTC on the cutoff's UTC calendar date through the exact requested cutoff, excluding any unfinished candle. Dominican local time is retained only for display, cutoff-input convenience, and U.S.-session context.
 
 ## Activation
 - Activate on “momento específico del mercado”, “estado del mercado ahora”, “resumen a esta hora”, “snapshot intradía”, or equivalent wording.
-- If no hour is supplied, use execution-time America/Santo_Domingo local time. Never reuse a stale or guessed cutoff.
+- If no hour is supplied, use execution-time America/Santo_Domingo local time and convert it to UTC. Never reuse a stale or guessed cutoff. If a local cutoff is supplied, convert it to UTC before selecting the reporting window.
 - Use the integrated XNYS calendar to classify premarket, regular session, postmarket, or closed at the exact cutoff. If calendar evidence is unavailable, label the classification unavailable.
-- Distinguish the local-calendar-day move from the rolling 24-hour ticker change. Do not call the snapshot a closing report or extrapolate the remaining session as observed fact.
+- Distinguish the UTC-calendar-day move from the rolling 24-hour ticker change. Do not call the snapshot a closing report or extrapolate the remaining session as observed fact.
 
 ## Required PDF sections
 1. Executive snapshot with exact Dominican local cutoff and generation time.
 2. U.S. market state (premarket, regular, postmarket) only when supported by a reliable calendar.
-3. BTCUSDT and ETHUSDT local-day performance from local midnight to cutoff.
-4. Rolling 24-hour ticker change shown separately from local-day performance.
+3. BTCUSDT and ETHUSDT UTC-day performance from 00:00 UTC to cutoff.
+4. Rolling 24-hour ticker change shown separately from UTC-day performance.
 5. Technical indicators, momentum, volume, support/resistance, and derivatives evidence when available.
 6. Macro/news catalysts with source timestamps.
 7. Bullish/long and bearish/short conditional scenarios, invalidation levels, risk, limitations, and source register.
@@ -31,14 +31,14 @@ Do not predict the rest of the session unless the user explicitly requests a cle
 - Job type: `market.intraday_snapshot`
 - Fixed output directory: `reports/intraday`
 - Filename: `snapshot-mercado_YYYY-MM-DD_HH-mm.pdf`
-- Optional `parameters.cutoff_local`; if omitted, resolve execution-time America/Santo_Domingo local time. Legacy `cutoff_utc` remains accepted. Preserve the exact cutoff and record the last fully closed candle boundary separately.
+- Optional `parameters.cutoff_local`; if omitted, resolve execution-time America/Santo_Domingo local time and convert it to UTC. Legacy `cutoff_utc` remains accepted. The data window always begins at 00:00 UTC on the cutoff's UTC date; if the cutoff is exactly 00:00 UTC, it closes the preceding UTC day. Preserve the exact cutoff and record the last fully closed candle boundary separately. Dominican local timestamps are display metadata, not the reporting-window boundary.
 - Optional `interval` and `market` parameters; defaults are 1h and spot.
 - The job must pass submit → validate → explicit approval → execute.
 
 ## Required report evidence
-1. Exact Dominican local reporting window `[local midnight, local cutoff)`, UTC-converted boundaries, generation time, and Binance server time.
+1. Exact UTC reporting window `[00:00 UTC, cutoff_utc)`, Dominican local display timestamps, generation time, and Binance server time.
 2. Complete, aligned Binance candles for mandatory BTCUSDT and ETHUSDT. Missing, duplicate, malformed, partial, or unclosed candles fail acquisition.
-3. A separate 250-candle historical warm-up for EMA/RSI/MACD/ATR/Bollinger/volume calculations. Exclude warm-up candles from report-window counts, statistics, and charts.
+3. A separate 250-candle historical warm-up for EMA/RSI/MACD/ATR/Bollinger/volume calculations. Exclude warm-up candles from UTC report-window counts, statistics, and charts.
 4. Date-bounded macroeconomic and digital-asset news context with publisher, publication timestamp, URL, retrieval time, and unavailable-feed disclosures.
 5. Price/volume charts, conditional bullish/bearish range scenarios for the remaining period, invalidation references, and risks.
 
@@ -98,9 +98,10 @@ The generated PDF has a SHA-256-bound evidence manifest. The `skills.audit` job 
 For crypto candidates, use `ma.tokenomics/v1` only when source-attributed supply, price, unlock, or holder observations are available. Keep circulating, total, and maximum supply distinct; calculate market capitalization and fully diluted valuation only from same-UTC-date price and supply observations. Show known unlocks over 30/90/365 days as percentages of circulating supply, and explicitly state that unprovided schedule events may exist. Holder concentration must include a declared coverage percentage and remain partial when coverage is below 100%; wallet addresses are not automatically beneficial owners. Every observation must retain source name, HTTPS URL, source reference, and timestamp. Missing supply, unlock, or holder information must be disclosed as not supplied/not assessed, never treated as zero. This analysis does not establish token safety, governance quality, legal status, or investment suitability.
 
 ## Status
-Adapted against the user-supplied original Claude skill package. XNYS premarket/regular/postmarket classification is integrated; Yahoo market quotes are best-effort and partial, with breadth and stock-level leaders/laggards unavailable. Local transaction-history CSV activity can be summarized, but portfolio equity and flow-adjusted returns remain unavailable.
+The reporting window is `[00:00 UTC, cutoff_utc)` for the cutoff's UTC calendar date; Dominican local time is retained for presentation and the default cutoff input. Adapted against the user-supplied original Claude skill package. XNYS premarket/regular/postmarket classification is integrated; Yahoo market quotes are best-effort and partial, with breadth and stock-level leaders/laggards unavailable. Local transaction-history CSV activity can be summarized, but portfolio equity and flow-adjusted returns remain unavailable.
 
 ## Version history
+- 1.7.0 — 2026-11-30: Aligned the Momento reporting window to 00:00 UTC through the exact requested cutoff; local time remains presentation metadata and an accepted cutoff input.
 - 1.5.0 — 2026-11-17: Added crypto-only Binance Spot product verification and explicit tokenized-equity safeguards.
 - 1.4.0 — 2026-11-17: Added optional read-only Binance Spot product verification with exact identity and status checks.
 - 1.3.0 — 2026-11-17: Added cross-source conflict detection and disclosure in opportunity reports.

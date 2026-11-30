@@ -1,7 +1,7 @@
 """Intraday snapshot report composer and PDF output contract."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -92,7 +92,10 @@ def _validate_input(report: dict[str, Any]):
         raise ValueError("La entrada del informe debe ser un objeto")
     required = {
         "window_start_utc", "cutoff_utc", "generated_at_utc", "symbols",
-        "report_timezone", "report_date_local", "requested_report_date_local", "cutoff_resolution", "window_start_local", "cutoff_local", "window_semantics", "is_partial",
+        "report_timezone", "report_date_local", "requested_report_date_local",
+        "report_date_utc", "requested_report_date_utc", "window_kind",
+        "cutoff_resolution", "window_start_local", "cutoff_local",
+        "window_semantics", "is_partial",
     }
     missing = required - set(report)
     if missing:
@@ -101,15 +104,18 @@ def _validate_input(report: dict[str, Any]):
     cutoff = _utc(report["cutoff_utc"], "cutoff_utc")
     generated = _utc(report["generated_at_utc"], "generated_at_utc")
     if report["report_timezone"] != "America/Santo_Domingo":
-        raise ValueError("Report timezone must be America/Santo_Domingo")
+        raise ValueError("Report timezone must be America/Santo_Domingo for local display metadata")
+    if report["window_kind"] != "utc_calendar_day":
+        raise ValueError("Intraday report must declare a UTC calendar-day window")
     if report["window_semantics"] != "[start, cutoff)" or not isinstance(report["is_partial"], bool):
         raise ValueError("Report must declare half-open window semantics and a boolean partial-day status")
     try:
         local_start = datetime.fromisoformat(report["window_start_local"])
         local_cutoff = datetime.fromisoformat(report["cutoff_local"])
-        report_date = datetime.fromisoformat(report["report_date_local"]).date()
+        report_date_local = date.fromisoformat(report["report_date_local"])
+        report_date_utc = date.fromisoformat(report["report_date_utc"])
     except (TypeError, ValueError) as exc:
-        raise ValueError("Local report date and window timestamps must be valid ISO-8601 values") from exc
+        raise ValueError("Local and UTC report dates and timestamps must be valid ISO-8601 values") from exc
     if local_start.tzinfo is None or local_cutoff.tzinfo is None:
         raise ValueError("Local report window timestamps must include their UTC offsets")
     if local_start.astimezone(timezone.utc) != start or local_cutoff.astimezone(timezone.utc) != cutoff:
@@ -121,20 +127,27 @@ def _validate_input(report: dict[str, Any]):
             or local_cutoff.replace(tzinfo=None) != expected_local_cutoff.replace(tzinfo=None)
             or local_cutoff.utcoffset() != expected_local_cutoff.utcoffset()):
         raise ValueError("Local timestamps do not match the IANA America/Santo_Domingo rules")
-    if local_start.date() != report_date or local_start.time().isoformat() != "00:00:00":
-        raise ValueError("Intraday report must begin at local midnight on report_date_local")
-    if local_cutoff.date() != report_date or local_cutoff <= local_start:
-        raise ValueError("cutoff_local must be later than local midnight on report_date_local")
-    if report.get("is_partial") is not True:
-        raise ValueError("Intraday snapshots must be marked as partial local-day windows")
-    if report["requested_report_date_local"] != report["report_date_local"]:
+    expected_utc_start = datetime.combine(report_date_utc, time.min, tzinfo=timezone.utc)
+    if start != expected_utc_start:
+        raise ValueError("Intraday report must begin at 00:00 UTC on report_date_utc")
+    utc_day_end = start + timedelta(days=1)
+    if cutoff <= start or cutoff > utc_day_end:
+        raise ValueError("cutoff_utc must fall after 00:00 UTC and no later than the next UTC midnight")
+    expected_partial = cutoff < utc_day_end
+    if report["is_partial"] is not expected_partial:
+        raise ValueError("is_partial does not match the UTC calendar-day window")
+    if local_cutoff.date() != report_date_local:
+        raise ValueError("report_date_local must match the Dominican local date of the cutoff")
+    if local_cutoff <= local_start:
+        raise ValueError("cutoff_local must be later than the UTC-day start expressed in local time")
+    if report["requested_report_date_local"] != report_date_local.isoformat():
         raise ValueError("Intraday requested and reporting local dates must match")
+    if report["requested_report_date_utc"] != report_date_utc.isoformat():
+        raise ValueError("Intraday requested and reporting UTC dates must match")
     if report["cutoff_resolution"] not in {
         "explicit_utc_cutoff", "explicit_local_cutoff", "execution_time_local_default"
     }:
         raise ValueError("Intraday report has an invalid cutoff-resolution method")
-    if cutoff <= start:
-        raise ValueError("cutoff_utc must be later than the report window start")
     if generated < cutoff:
         raise ValueError("generated_at_utc cannot precede the report cutoff")
     symbols = report["symbols"]
@@ -182,7 +195,6 @@ def _validate_input(report: dict[str, Any]):
                     raise ValueError(f"{symbol} candle evidence must be strictly ordered and unique")
                 previous_open = opened
     return start, cutoff, generated
-
 
 def _us_market_rows(snapshot: Any) -> tuple[list[list[str]], list[str]]:
     if not isinstance(snapshot, dict):
@@ -283,14 +295,16 @@ def build_intraday_snapshot_pdf(report: dict[str, Any], output_directory: Path |
     styles = report_styles()
     story = [
         Paragraph("Snapshot intradía del mercado", styles["title"]),
-        Paragraph("Análisis del día calendario dominicano con fuentes y calidad de datos",
+        Paragraph("Análisis desde 00:00 UTC hasta el corte solicitado, con hora local como referencia",
                   styles["subtitle"]),
         key_value_table([
-            ("Ventana de análisis local", f"{report['window_start_local']} hasta {report['cutoff_local']} ({report['report_timezone']})"),
-            ("Ventana de evidencia UTC", f"{_iso_utc(start)} hasta {_iso_utc(cutoff)} (hora de corte exclusiva)"),
+            ("Inicio UTC en hora local", report["window_start_local"]),
+            ("Corte UTC en hora local", report["cutoff_local"]),
+            ("Ventana UTC", f"{_iso_utc(start)} hasta {_iso_utc(cutoff)} (hora de corte exclusiva)"),
             ("Límite de la última vela cerrada (UTC)", report.get("data_cutoff_utc", "No suministrado")),
             ("Se excluyó el intervalo final incompleto", _label((report.get("indicator_methodology") or {}).get("partial_final_interval_excluded", False))),
-            ("Estado de la ventana", "DÍA LOCAL PARCIAL"),
+            ("Fecha UTC del informe", report["report_date_utc"]),
+            ("Estado de la ventana", "DÍA UTC PARCIAL" if report["is_partial"] else "DÍA UTC COMPLETO"),
             ("Fecha de solicitud local", report.get("requested_report_date_local", report.get("report_date_local"))),
             ("Resolución de la hora de corte", _label(report.get("cutoff_resolution"))),
             ("Análisis de la cuenta Binance", _label(report.get("binance_account_data_status", "unavailable"))),
@@ -308,7 +322,7 @@ def build_intraday_snapshot_pdf(report: dict[str, Any], output_directory: Path |
             ("Próxima sesión bursátil (ET)", (report.get("us_equity_calendar") or {}).get("next_session_date", "No disponible")),
             ("Apertura / cierre oficial (ET)", f"{(report.get('us_equity_calendar') or {}).get('session_open_et') or 'N/D'} / {(report.get('us_equity_calendar') or {}).get('session_close_et') or 'N/D'}"),
             ("Cierre anticipado", _label((report.get("us_equity_calendar") or {}).get("early_close", "not_available"))),
-            ("Base de comparación", report.get("comparison_basis", "Ventana del día local; el período móvil de 24 horas es distinto")),
+            ("Base de comparación", report.get("comparison_basis", "Ventana del día UTC; el período móvil de 24 horas es distinto")),
         ], styles),
         Spacer(1, 4 * mm),
         section_heading("Resumen ejecutivo", styles),
@@ -372,7 +386,7 @@ def build_intraday_snapshot_pdf(report: dict[str, Any], output_directory: Path |
                 ("Cierre de la última vela (local)", _local_time(item.get("last_close_time_utc"))),
                 ("Cierre de la última vela (UTC)", item.get("last_close_time_utc", "No suministrado")),
                 ("Ticker de 24 horas", _display(item.get("ticker_24h"))),
-                ("Rendimiento del día local", _display(item.get("performance"))),
+                ("Rendimiento del día UTC", _display(item.get("performance"))),
                 ("Datos de velas consultados en UTC", ((item.get("response_metadata", {}).get("candles") or item.get("response_metadata") or {}).get("retrieved_at_utc", "No suministrado"))),
             ], styles),
             Spacer(1, 2 * mm),

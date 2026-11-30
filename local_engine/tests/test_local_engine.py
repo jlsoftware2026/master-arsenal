@@ -412,6 +412,8 @@ class LocalEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         artifact = result["result"]["artifact_path"]
         self.assertTrue(artifact.startswith("reports/intraday/"))
+        self.assertEqual(result["result"]["report_date_utc"], "2026-11-13")
+        self.assertEqual(result["result"]["window_start_utc"], "2026-11-13T00:00:00Z")
         path = self.manager.workspace.directory(artifact)
         self.assertTrue(path.is_file())
         pdf_bytes = path.read_bytes()

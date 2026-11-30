@@ -1105,9 +1105,9 @@ class JobRunner:
                   "Los informes incluyen escenarios, contexto macro/noticias, estado de cuenta/mercado y limitaciones explícitas; amplitud bursátil, líderes/rezagados y contabilidad completa siguen fuera de cobertura."
                   if content_disclosure_ok else "No se demuestra que todos los informes incluyan escenarios, contexto y declaraciones explícitas de disponibilidad/limitaciones.",
                   "Mantener visibles las carencias de cobertura y ampliar fuentes de mercado/contabilidad solo con evidencia fiable."),
-            check("TIME-01", "Límites del día calendario dominicano", "passed" if local_windows_ok else "not_verified",
-                  "Crítico", "Todos los manifiestos conservados declaran la zona horaria IANA y la ventana semiabierta." if local_windows_ok
-                  else "No hay un conjunto completo de manifiestos válidos de ventanas locales.",
+            check("TIME-01", "Límites temporales por Skill", "passed" if local_windows_ok else "not_verified",
+                  "Crítico", "Apertura/Cierre conservan sus ventanas de calendario local y Momento comienza a las 00:00 UTC; todos los manifiestos declaran límites semiabiertos." if local_windows_ok
+                  else "No hay un conjunto completo de manifiestos válidos de ventanas para los informes operativos.",
                   "Volver a generar y auditar de forma independiente cada informe operativo."),
             check("OPEN-01", "Apertura: día calendario local anterior", "passed" if opening_dates_ok else "not_verified",
                   "Alto", "Las fechas de solicitud y referencia de apertura se reconciliaron mediante los manifiestos de evidencia." if opening_dates_ok
@@ -1120,7 +1120,7 @@ class JobRunner:
             check("INTRA-01", "Hora de corte predeterminada del snapshot", "passed" if any(
                       x.get("cutoff_resolution") == "execution_time_local_default" for x in intraday_reports
                   ) else "not_exercised" if intraday_reports else "not_verified",
-                  "Medio", "Un informe intradía registra la hora local de ejecución como corte." if any(
+                  "Medio", "Un informe intradía registra la hora local de ejecución, la convierte a UTC y comienza a las 00:00 UTC." if any(
                       x.get("cutoff_resolution") == "execution_time_local_default" for x in intraday_reports
                   ) else "No hay un informe intradía conservado que demuestre la ruta sin hora de corte explícita.",
                   "Ejecutar un trabajo intradía sin parámetro de hora de corte."),
@@ -1677,6 +1677,7 @@ class JobRunner:
             "sha256": digest,
             **manifest_metadata,
             "report_date_local": manifest_report["report_date_local"],
+            "report_date_utc": manifest_report["report_date_utc"],
             "window_start_local": manifest_report["window_start_local"],
             "cutoff_local": manifest_report["cutoff_local"],
             "window_start_utc": manifest_report["window_start_utc"],
