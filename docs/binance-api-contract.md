@@ -34,7 +34,7 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 ## Request behavior
 - Timestamps are sent and interpreted as Unix milliseconds; returned candle times are timezone-aware UTC.
 - Historical kline windows are half-open [start, end); request endTime is end_ms - 1 because Binance uses an inclusive end boundary.
-- Spot kline page limit is capped at 1,000; USDⓈ-M Futures kline page limit is capped at 1,500.
+- Spot kline page limit is capped at 1,000; USDⓈ-M Futures standard, mark-price, and index-price kline page limits are capped at 1,500. Spot klines carry IP weight 2; USDⓈ-M kline weights are 1/2/5/10 across the documented limit tiers.
 - USDⓈ-M Futures historical kline requests are chunked to at most 200 days per request.
 - Pagination deduplicates by candle open time, requires forward progress, and reports page count and completeness.
 - HTTP 418/429 and transient 5xx/network errors receive bounded retries. Retry-After is honored when present; otherwise exponential backoff is used.
@@ -57,10 +57,10 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 ## Normalized USDⓈ-M Futures data
 - The engine keeps each original Binance response under data and adds a JSON-safe normalized representation under normalized. Numeric strings are parsed as Decimal and serialized back to decimal strings; millisecond timestamps become UTC ISO-8601 strings.
 - Current premium-index context separates mark price, index price, estimated settle price, latest funding rate, interest rate, next funding time, and observation time.
-- Funding records preserve the fractional fundingRate, associated markPrice when present, fundingTime, and rateType (Regular or Special). A rate of 0.0001 remains 0.0001 internally; presentation layers may format it as 0.01%.
-- Current open interest and historical sumOpenInterest / sumOpenInterestValue are preserved as separate Binance fields without assuming contract-unit conversions. Historical OI statistics cover only the latest month; no-trade periods are omitted.
-- Global long/short account ratios represent all traders' accounts, not top-trader positions. longAccount and shortAccount remain fractions; longShortRatio remains the reported ratio.
-- Basis records preserve absolute basis, basisRate, annualizedBasisRate, indexPrice, futuresPrice, contractType, and period-start timestamp as distinct fields. Rates are not multiplied or relabeled as percentages.
+- Funding records preserve the fractional fundingRate, associated markPrice when present, fundingTime, and rateType (Regular or Special). A rate of 0.0001 remains 0.0001 internally; presentation layers may format it as 0.01%. Funding history accepts inclusive startTime/endTime filters and returns at most 1,000 records per request; Binance does not publish a fixed historical-retention cutoff in this endpoint description.
+- Current open interest and historical sumOpenInterest / sumOpenInterestValue are preserved as separate Binance fields without assuming contract-unit conversions. Historical OI statistics are limited to 500 records and the latest month; no-trade periods are omitted rather than backfilled. The endpoint's published route quota is 1,000 requests per 5 minutes.
+- Global long/short account ratios represent all traders' accounts, not top-trader positions. longAccount and shortAccount remain fractions; longShortRatio remains the reported ratio. The endpoint returns at most 500 records from the latest 30 days and has a published route quota of 1,000 requests per 5 minutes.
+- Basis records preserve absolute basis, basisRate, annualizedBasisRate, indexPrice, futuresPrice, contractType, and period-start timestamp as distinct fields. Rates are not multiplied or relabeled as percentages. The USDⓈ-M endpoint returns at most 500 records from the latest 30 days and has IP request weight 0.
 - Mark-price and index-price klines are normalized as price-only candles with UTC open/close times and Decimal OHLC values.
 - Liquidation data is explicitly marked unavailable in this REST snapshot. The engine does not infer aggregate liquidations from incomplete or partial event streams.
 
