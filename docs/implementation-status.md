@@ -38,3 +38,9 @@ Additional local checks:
 
 ## Release posture
 This is an initial implementation candidate, not production-certified. Do not use its output as a trading signal without independent review, live data verification, and risk controls.
+
+## Request-weight governance update — 2026-11-30
+- Added endpoint-specific weight estimates for Spot klines and USDⓈ-M standard/mark/index klines.
+- Added a conservative per-client 60-second rolling request-weight budget, response-header observation, and exchangeInfo rate-limit ceiling reduction.
+- Offline tests added for weight tiers, local budget rollover, response-header feedback, and exchange-info limit parsing.
+- Special per-route quotas (including funding history) and cross-process/IP-wide quota coordination remain unimplemented. Live Binance verification remains separate from fixture tests.
