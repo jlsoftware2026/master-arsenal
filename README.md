@@ -29,7 +29,10 @@ Requires Python 3.11+.
 python -m pip install -e .
 ma-binance snapshot --symbols BTCUSDT ETHUSDT --interval 1h --limit 250 --market spot --output snapshot.json
 ma-binance snapshot --symbols BTCUSDT ETHUSDT --interval 1h --limit 250 --market usdm --output futures.json
+ma-binance verify-evidence <bundle-directory>
 ```
+
+By default, each snapshot command also writes an immutable evidence bundle to the user's persistent workspace data directory. The command prints the bundle directory and SHA-256. Use `--evidence-dir` to choose another location or `--no-evidence` to disable bundle creation for a specific run.
 
 ## Windows packaging prototype
 

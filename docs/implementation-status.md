@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-11-13
+Last updated: 2026-11-30
 
 ## Implemented in this branch
 - Read-only Spot and USDⓈ-M Futures public REST client.
@@ -32,7 +32,7 @@ Additional local checks:
 - Live endpoint schemas and access behavior for every Futures metric.
 - End-to-end snapshot against current BTCUSDT and ETHUSDT exchange responses.
 - The first request-weight-only commit passed the four-platform Python test matrix; the expanded Futures/indicator/pagination head is under its own GitHub Actions validation run.
-- Persistence, reproducible historical data archives, and provenance manifests beyond per-response metadata.
+- Persistence of long-running historical candle archives or a database-backed retrieval index.
 - PDF generation, chart rendering, and full report-skill execution.
 - Exact parity with the original Claude .skill files. Their original detailed parameters/checklists have not been recovered.
 
@@ -58,3 +58,11 @@ This is an initial implementation candidate, not production-certified. Do not us
 - These are deterministic offline reproducibility tests; they do not validate live Binance candles or forecasting performance.
 - Pagination metadata now records duplicate removals and preserves an explicit incomplete flag when the configured page cap is reached.
 - The architecture integration contract now explicitly requires raw-plus-normalized Futures evidence, page-overlap/completeness metadata, formula metadata, and independent Revisión recalculation.
+
+
+## Persistence and retrieval provenance update — 2026-11-30
+- Added atomic JSON output and immutable per-run evidence directories containing `snapshot.json` and `manifest.json`.
+- Each manifest records SHA-256, byte size, UTC generation/server/persistence times, report-window fields, symbol set, top-level provenance, pagination, response metadata, and Futures endpoint/normalization status.
+- Added `ma-binance verify-evidence <bundle-directory>` to detect missing or modified snapshot bytes before audit.
+- Raw and normalized endpoint payloads remain in the snapshot; the manifest is an index and integrity record, not a replacement for source evidence.
+- This does not yet implement a database or long-term paginated market-history archive.

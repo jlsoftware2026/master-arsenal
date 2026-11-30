@@ -43,7 +43,7 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 ## Caveats
 - A successful HTTP response does not prove the data is complete, fresh enough for a specific report, or free of candle gaps. Validation warnings must be reviewed by the report skill.
 - A live endpoint can reject a symbol, period, or market-specific parameter. Such a result must remain explicitly unavailable.
-- The engine does not currently implement persistence, WebSocket streaming, liquidation feeds, or a PDF renderer.
+- The engine does not implement WebSocket streaming, a complete historical liquidation ledger, or a PDF renderer.
 
 ## Request-weight governance
 - Spot GET /api/v3/klines has IP request weight 2.
@@ -72,3 +72,12 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 - Volume SMA period is 20. These calculation details are embedded in every indicator result for audit/reproduction.
 - Independent fixture tests recompute BTCUSDT and ETHUSDT indicators without importing the production indicator functions. They verify formula parity, not live market-data accuracy.
 - Pagination metadata reports how many duplicate candle open-times were removed across overlapping pages; hitting max_pages leaves complete=false.
+
+
+## Persistence and retrieval provenance
+- The CLI writes a convenient latest snapshot JSON atomically and, by default, also creates an immutable evidence bundle under the user's persistent workspace data directory.
+- Each bundle contains `snapshot.json` and `manifest.json`. The manifest records the snapshot SHA-256, byte size, market, interval, symbol set, requested window when available, server/generated/persisted UTC times, top-level provenance, pagination metadata, endpoint status, normalization status, and response metadata.
+- Raw Binance endpoint responses and normalized Futures records remain together in `snapshot.json`; the manifest is a compact retrieval index, not a replacement for source evidence.
+- Bundle publication uses a temporary directory on the same filesystem followed by a directory rename. Existing bundles are not overwritten.
+- Run `ma-binance verify-evidence <bundle-directory>` to recompute the snapshot SHA-256 and byte size before Revisión consumes the evidence.
+- On Windows the default evidence root is `%LOCALAPPDATA%\MASTER-ARSENAL\workspace\data\evidence`. On other platforms the default is `./evidence`. Override with `--evidence-dir`; `--no-evidence` disables bundle creation explicitly.
