@@ -63,3 +63,11 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 - Basis records preserve absolute basis, basisRate, annualizedBasisRate, indexPrice, futuresPrice, contractType, and period-start timestamp as distinct fields. Rates are not multiplied or relabeled as percentages.
 - Mark-price and index-price klines are normalized as price-only candles with UTC open/close times and Decimal OHLC values.
 - Liquidation data is explicitly marked unavailable in this REST snapshot. The engine does not infer aggregate liquidations from incomplete or partial event streams.
+
+## Indicator reproducibility contract
+- EMA periods 20/50/200 use an initial simple-moving-average seed followed by the standard 2/(period+1) recursion.
+- RSI(14) and ATR(14) use Wilder smoothing. The first ATR true range is high minus low.
+- MACD uses EMA(12) minus EMA(26), with EMA(9) signal; each EMA is SMA-seeded.
+- Bollinger(20, 2) uses population standard deviation (denominator 20), not sample standard deviation.
+- Volume SMA period is 20. These calculation details are embedded in every indicator result for audit/reproduction.
+- Independent fixture tests recompute BTCUSDT and ETHUSDT indicators without importing the production indicator functions. They verify formula parity, not live market-data accuracy.
