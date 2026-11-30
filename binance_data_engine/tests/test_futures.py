@@ -98,6 +98,8 @@ class FuturesNormalizationTests(unittest.TestCase):
             def __init__(self):
                 self.basis_pair = None
                 self.index_pair = None
+                self.mark_limit = None
+                self.index_limit = None
             def get_premium_index(self, symbol):
                 return {"symbol": symbol, "markPrice": "100", "indexPrice": "99",
                         "estimatedSettlePrice": "100", "lastFundingRate": "0.0001",
@@ -119,12 +121,14 @@ class FuturesNormalizationTests(unittest.TestCase):
                          "futuresPrice": "100", "basisRate": "0.01",
                          "annualizedBasisRate": "0.1", "basis": "1", "timestamp": TS}]
             def get_mark_price_klines(self, symbol, interval, limit):
+                self.mark_limit = limit
                 return [CANDLE]
             def get_index_price_klines(self, pair, interval, limit):
                 self.index_pair = pair
+                self.index_limit = limit
                 return [CANDLE]
         client = StubClient()
-        context = acquire_derivatives_context(client, "BTCUSDT")
+        context = acquire_derivatives_context(client, "BTCUSDT", price_kline_limit=123)
         self.assertEqual(context["premium_index"]["status"], "ok")
         self.assertEqual(context["premium_index"]["normalization_status"], "ok")
         self.assertEqual(context["premium_index"]["data"]["markPrice"], "100")
@@ -132,6 +136,8 @@ class FuturesNormalizationTests(unittest.TestCase):
         self.assertEqual(context["funding_rate_history"]["normalized"][0]["funding_rate"], "0.0001")
         self.assertEqual(client.basis_pair, "BTCUSDT")
         self.assertEqual(client.index_pair, "BTCUSDT")
+        self.assertEqual(client.mark_limit, 123)
+        self.assertEqual(client.index_limit, 123)
         self.assertEqual(context["liquidations"]["status"], "unavailable")
 
 
