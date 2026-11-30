@@ -31,3 +31,14 @@ Forecasts must be scenario-based, evidence-linked, and explicitly uncertain. Inc
 
 ## Current implementation
 The initial read-only REST client, candle validation, indicators, snapshot orchestration, and CLI are implemented in this branch. See [Binance API contract](binance-api-contract.md) and [implementation status](implementation-status.md) for endpoint scope, test results, and outstanding validation.
+
+## Binance engine acquisition and normalization contract
+- Historical Spot and USDⓈ-M candle acquisition uses [start, end) semantics, millisecond UTC boundaries, endpoint-specific page limits, request-weight estimates, bounded retry/backoff, and forward-progress checks.
+- The shared client deduplicates overlapping pages by candle open time and records pages, unique returned candles, duplicate removals, and complete/incomplete acquisition state. A page-cap stop is never labeled complete.
+- A conservative per-client rolling request-weight budget uses published exchangeInfo limits when available and observes X-MBX-USED-WEIGHT response headers. This is not an IP-wide reservation; unrelated processes sharing the IP remain outside the local governor. Special route quotas must remain explicit limitations until separately scheduled.
+- USDⓈ-M Futures context is normalized into Decimal-preserving, UTC-stamped records for premium index/mark/index prices, funding history, current/historical open interest, global account long/short ratios, basis, and mark/index price candles. The original response is retained alongside the normalized representation.
+- Global long/short account ratio means all trader accounts; it must not be described as top-trader positioning. Top-trader endpoints requiring API-key headers remain excluded from public-only operation.
+- Liquidation totals must not be inferred from incomplete event streams. If a complete supported dataset is unavailable, the Futures context must explicitly say so.
+- Indicator outputs carry their exact periods and formula conventions. Independent BTCUSDT and ETHUSDT fixture tests recompute EMA, RSI, MACD, ATR, Bollinger Bands, and volume SMA without calling production indicator functions.
+- Revisión consumes both raw and normalized Futures evidence, request/response metadata, pagination completeness/duplicate counts, indicator specifications, and independent recalculation results. It must not treat an HTTP-success response or a passing offline fixture as live-data verification.
+- The four skill identities and reporting windows remain separate: Apertura uses the previous completed local calendar session; Cierre uses the just-closed/current partial session; Momento uses 00:00 UTC through its exact cutoff; Revisión independently audits all three.
