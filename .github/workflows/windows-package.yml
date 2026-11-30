@@ -43,6 +43,42 @@ jobs:
         shell: pwsh
         run: .\packaging\windows\build.ps1
 
+      - name: Create and verify portable ZIP package
+        shell: pwsh
+        run: |
+          $VersionScript = "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          $ProjectVersion = (& python -c $VersionScript).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($ProjectVersion)) { throw "Could not read project version from pyproject.toml." }
+          $InstallerDir = Join-Path $env:GITHUB_WORKSPACE "dist\installer"
+          New-Item -ItemType Directory -Force -Path $InstallerDir | Out-Null
+          $PortableRoot = Join-Path $env:TEMP ("MASTER-ARSENAL-Portable-" + $ProjectVersion)
+          $ExtractRoot = Join-Path $env:TEMP ("MASTER-ARSENAL-Portable-Verify-" + $ProjectVersion)
+          if (Test-Path $PortableRoot) { Remove-Item $PortableRoot -Recurse -Force }
+          if (Test-Path $ExtractRoot) { Remove-Item $ExtractRoot -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $PortableRoot | Out-Null
+          Copy-Item "dist\payload\*" $PortableRoot -Recurse -Force
+          Copy-Item "packaging\windows\QUICKSTART.txt" $PortableRoot -Force
+          $ZipPath = Join-Path $InstallerDir "MASTER-ARSENAL-Portable-$ProjectVersion-Windows-x64.zip"
+          if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+          Compress-Archive -Path (Join-Path $PortableRoot "*") -DestinationPath $ZipPath -CompressionLevel Optimal
+          Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractRoot
+          $PortableManifest = Get-Content (Join-Path $ExtractRoot "release-manifest.json") -Raw | ConvertFrom-Json
+          if ($PortableManifest.application_version -ne $ProjectVersion) { throw "Portable ZIP version does not match pyproject.toml." }
+          foreach ($Record in $PortableManifest.files) {
+            $PayloadPath = Join-Path $ExtractRoot ($Record.path.Replace("/", [string][char]92))
+            if (-not (Test-Path $PayloadPath)) { throw "Portable ZIP payload file is missing: $($Record.path)" }
+            $ActualHash = (Get-FileHash $PayloadPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($ActualHash -ne $Record.sha256) { throw "Portable ZIP payload integrity mismatch: $($Record.path)" }
+          }
+          $PortableLocalExe = Join-Path $ExtractRoot "ma-local\ma-local.exe"
+          $PortableBinanceExe = Join-Path $ExtractRoot "ma-binance\ma-binance.exe"
+          & $PortableLocalExe --help
+          if ($LASTEXITCODE -ne 0) { throw "Portable Local Engine help smoke test failed." }
+          & $PortableBinanceExe --help
+          if ($LASTEXITCODE -ne 0) { throw "Portable Binance Engine help smoke test failed." }
+          & $PortableBinanceExe verify-evidence --help
+          if ($LASTEXITCODE -ne 0) { throw "Portable evidence verification CLI smoke test failed." }
+
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
@@ -112,20 +148,27 @@ jobs:
           if (Test-Path $BinanceExe) { Get-Content $UninstallLog; throw "Uninstall left the Binance executable behind." }
           if (-not (Test-Path (Join-Path $PersistentWorkspace "jobs\inbox"))) { throw "Uninstall removed persistent user data." }
 
-      - name: Generate installer SHA-256 manifest
+      - name: Generate installer and portable ZIP SHA-256 manifest
         shell: pwsh
         run: |
-          $Installer = Get-ChildItem dist\installer\*.exe | Select-Object -First 1
-          $Hash = (Get-FileHash $Installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          @(
-            "{"
-            '  "artifact": "' + $Installer.Name + '",'
-            '  "sha256": "' + $Hash + '",'
-            '  "runner": "' + '${{ matrix.os }}' + '",'
-            '  "python": "3.11",'
-            '  "packaging": "PyInstaller 6.11.1 + Inno Setup 6"'
-            "}"
-          ) | Set-Content dist\installer\SHA256-manifest.json -Encoding utf8
+          $Artifacts = @()
+          $Files = Get-ChildItem dist\installer -File | Where-Object { $_.Extension -in @(".exe", ".zip") }
+          foreach ($Artifact in $Files) {
+            $Artifacts += [ordered]@{
+              artifact = $Artifact.Name
+              size_bytes = $Artifact.Length
+              sha256 = (Get-FileHash $Artifact.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+          }
+          if ($Artifacts.Count -lt 2) { throw "Expected both the Windows installer and portable ZIP artifacts." }
+          $Manifest = [ordered]@{
+            schema_version = 1
+            runner = "${{ matrix.os }}"
+            python = "3.11"
+            packaging = "PyInstaller 6.11.1 + Inno Setup 6"
+            artifacts = $Artifacts
+          }
+          $Manifest | ConvertTo-Json -Depth 6 | Set-Content dist\installer\SHA256-manifest.json -Encoding utf8
 
       - name: Upload Windows installer prototype
         uses: actions/upload-artifact@v4
