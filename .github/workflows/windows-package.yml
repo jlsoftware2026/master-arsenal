@@ -50,8 +50,11 @@ jobs:
       - name: Compile single-download installer
         shell: pwsh
         run: |
+          $VersionScript = "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          $ProjectVersion = (& python -c $VersionScript).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($ProjectVersion)) { throw "Could not read project version from pyproject.toml." }
           New-Item -ItemType Directory -Force -Path dist\installer | Out-Null
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "packaging\windows\MASTER-ARSENAL.iss"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$ProjectVersion" "packaging\windows\MASTER-ARSENAL.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
 
       - name: Install and verify packaged application
@@ -70,6 +73,7 @@ jobs:
           if (-not (Test-Path $InstalledManifestPath)) { throw "Installed release manifest is missing." }
           if (-not (Test-Path (Join-Path $InstallDir "runtime-lock.txt"))) { throw "Installed runtime inventory is missing." }
           $InstalledManifest = Get-Content $InstalledManifestPath -Raw | ConvertFrom-Json
+          if ($InstalledManifest.application_version -ne $ProjectVersion) { throw "Installer version and release manifest version do not match pyproject.toml." }
           foreach ($Record in $InstalledManifest.files) {
             $PayloadPath = Join-Path $InstallDir ($Record.path.Replace("/", [string][char]92))
             if (-not (Test-Path $PayloadPath)) { throw "Installed payload file is missing: $($Record.path)" }
@@ -86,6 +90,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Installed Local Engine help failed without Python/Java on PATH." }
           & $BinanceExe --help
           if ($LASTEXITCODE -ne 0) { throw "Installed Binance help failed without Python/Java on PATH." }
+          & $BinanceExe verify-evidence --help
+          if ($LASTEXITCODE -ne 0) { throw "Installed evidence verification CLI help failed without Python/Java on PATH." }
           & $LocalExe init
           if ($LASTEXITCODE -ne 0) { throw "Installed default workspace initialization failed without Python/Java on PATH." }
           $env:PATH = $OriginalPath

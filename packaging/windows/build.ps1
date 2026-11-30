@@ -5,6 +5,11 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $RepoRoot
 
 $Python = (Get-Command python -ErrorAction Stop).Source
+$VersionScript = "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+$ProjectVersion = (& $Python -c $VersionScript).Trim()
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($ProjectVersion)) {
+    throw "Could not read project version from pyproject.toml."
+}
 $DistRoot = Join-Path $RepoRoot "dist\payload"
 $BuildRoot = Join-Path $RepoRoot "build\pyinstaller"
 
@@ -36,6 +41,8 @@ foreach ($Exe in @($LocalExe, $BinanceExe)) {
 if ($LASTEXITCODE -ne 0) { throw "Packaged Local Engine help smoke test failed." }
 & $BinanceExe --help
 if ($LASTEXITCODE -ne 0) { throw "Packaged Binance Engine help smoke test failed." }
+& $BinanceExe verify-evidence --help
+if ($LASTEXITCODE -ne 0) { throw "Packaged evidence verification CLI smoke test failed." }
 
 $SmokeWorkspace = Join-Path $env:TEMP ("ma-packaging-smoke-" + [guid]::NewGuid().ToString("N"))
 & $LocalExe --workspace $SmokeWorkspace init
@@ -64,7 +71,7 @@ foreach ($File in $PayloadFiles) {
 $Manifest = [ordered]@{
     schema_version = 1
     application = "MASTER ARSENAL"
-    application_version = "0.3.0"
+    application_version = $ProjectVersion
     source_commit = $env:GITHUB_SHA
     target = "Windows x64; Windows 10 22H2 / Windows 11 compatibility target"
     python = $PythonVersion
@@ -75,4 +82,4 @@ $Manifest = [ordered]@{
 }
 $Manifest | ConvertTo-Json -Depth 8 | Set-Content -Path (Join-Path $DistRoot "release-manifest.json") -Encoding utf8
 
-Write-Host "Windows packaging smoke tests passed."
+Write-Host "Windows packaging smoke tests passed for MASTER ARSENAL $ProjectVersion."

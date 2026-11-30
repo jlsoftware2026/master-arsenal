@@ -1,5 +1,7 @@
 #define AppName "MASTER ARSENAL"
-#define AppVersion "0.3.0"
+#ifndef AppVersion
+  #define AppVersion "0.4.0"
+#endif
 #define AppPublisher "MASTER ARSENAL"
 #define AppExeLocal "ma-local.exe"
 #define AppExeBinance "ma-binance.exe"
