@@ -56,3 +56,4 @@ This is an initial implementation candidate, not production-certified. Do not us
 - Added independent reference recomputation for BTCUSDT and ETHUSDT across EMA, RSI, MACD, ATR, Bollinger Bands, and volume SMA.
 - Embedded the implemented calculation parameters and smoothing/standard-deviation conventions in each indicator result.
 - These are deterministic offline reproducibility tests; they do not validate live Binance candles or forecasting performance.
+- Pagination metadata now records duplicate removals and preserves an explicit incomplete flag when the configured page cap is reached.
