@@ -70,16 +70,20 @@ class RequestWeightLimiter:
         if not isinstance(payload, dict):
             return
         for item in payload.get("rateLimits", []):
+            if not isinstance(item, dict):
+                continue
+            try:
+                interval_num = int(item.get("intervalNum", 0))
+                limit = int(item["limit"])
+            except (KeyError, TypeError, ValueError):
+                continue
             if (item.get("rateLimitType") == "REQUEST_WEIGHT"
                     and item.get("interval") == "MINUTE"
-                    and int(item.get("intervalNum", 0)) == 1):
-                try:
-                    limit = int(item["limit"])
-                except (KeyError, TypeError, ValueError):
-                    continue
-                if limit > 0:
-                    self.published_limit = limit
-                    return
+                    and interval_num == 1 and limit > 0):
+                self.published_limit = (
+                    limit if self.published_limit is None
+                    else min(self.published_limit, limit)
+                )
 
     @staticmethod
     def used_weight_headers(headers) -> dict[str, str]:
@@ -181,6 +185,14 @@ class BinancePublicClient:
         params = params or {}
         if market == "spot" and path == "/api/v3/klines":
             return 2
+        if market == "spot" and path == "/api/v3/exchangeInfo":
+            return 20
+        if market == "spot" and path == "/api/v3/ticker/24hr":
+            return 2 if params.get("symbol") else 80
+        if market == "usdm" and path == "/fapi/v1/ticker/24hr":
+            return 1 if params.get("symbol") else 40
+        if market == "usdm" and path == "/fapi/v1/premiumIndex":
+            return 1 if params.get("symbol") else 10
         if market == "usdm" and path in (
                 "/fapi/v1/klines", "/fapi/v1/markPriceKlines", "/fapi/v1/indexPriceKlines"):
             try:
@@ -257,6 +269,10 @@ class BinancePublicClient:
         path = "/api/v3/exchangeInfo" if market == "spot" else "/fapi/v1/exchangeInfo"
         payload = self._request_json(market,path)
         self._weight_limiter.update_from_exchange_info(payload)
+        self.last_response_metadata["request_weight_limit_per_minute"] = (
+            self._weight_limiter.effective_limit_per_minute)
+        self.last_response_metadata["request_weight_safe_budget_per_minute"] = (
+            self._weight_limiter.safe_limit_per_minute)
         return payload
 
     @staticmethod
