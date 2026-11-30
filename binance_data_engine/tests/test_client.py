@@ -18,6 +18,62 @@ class FakeResponse:
     def read(self): return self.payload
 
 class ClientTests(unittest.TestCase):
+
+    def test_endpoint_specific_kline_request_weights(self):
+        weight = BinancePublicClient._request_weight
+        self.assertEqual(weight("spot", "/api/v3/klines", {"limit": 1000}), 2)
+        tiers = [(1,1),(99,1),(100,2),(499,2),(500,5),(1000,5),(1001,10),(1500,10)]
+        for limit, expected in tiers:
+            with self.subTest(limit=limit):
+                self.assertEqual(weight("usdm", "/fapi/v1/klines", {"limit": limit}), expected)
+                self.assertEqual(weight("usdm", "/fapi/v1/markPriceKlines", {"limit": limit}), expected)
+
+    def test_request_weight_governor_waits_before_exceeding_local_budget(self):
+        class Clock:
+            now = 0.0
+            def monotonic(self): return self.now
+            def sleep(self, seconds): self.now += seconds
+        clock = Clock()
+        c = BinancePublicClient(
+            opener=lambda *a,**k: FakeResponse([]), sleep=clock.sleep,
+            monotonic=clock.monotonic, request_weight_limit_per_minute=20,
+            request_weight_reserve_fraction=0.8)
+        for _ in range(8):
+            c.get_klines("BTCUSDT", "1m", limit=1000)
+        self.assertEqual(clock.now, 0.0)
+        c.get_klines("BTCUSDT", "1m", limit=1000)
+        self.assertGreaterEqual(clock.now, 60.0)
+
+    def test_response_weight_header_influences_next_request(self):
+        class Clock:
+            now = 0.0
+            def monotonic(self): return self.now
+            def sleep(self, seconds): self.now += seconds
+        clock = Clock()
+        calls = 0
+        def opener(req, timeout):
+            nonlocal calls
+            calls += 1
+            headers = {"X-MBX-USED-WEIGHT-1M": "16"} if calls == 1 else {}
+            return FakeResponse([], headers=headers)
+        c = BinancePublicClient(
+            opener=opener, sleep=clock.sleep, monotonic=clock.monotonic,
+            request_weight_limit_per_minute=20, request_weight_reserve_fraction=0.8)
+        c.get_klines("BTCUSDT", "1m", limit=1000)
+        c.get_klines("BTCUSDT", "1m", limit=1000)
+        self.assertGreaterEqual(clock.now, 60.0)
+        self.assertEqual(c.last_response_metadata["estimated_request_weight"], 2)
+
+    def test_exchange_info_can_lower_local_request_weight_limit(self):
+        payload = {"rateLimits": [
+            {"rateLimitType": "REQUEST_WEIGHT", "interval": "MINUTE",
+             "intervalNum": 1, "limit": 10}]}
+        c = BinancePublicClient(opener=lambda *a,**k: FakeResponse(payload),
+                                request_weight_limit_per_minute=100)
+        c.get_exchange_info("usdm")
+        self.assertEqual(c._weight_limiter.effective_limit_per_minute, 10)
+        self.assertEqual(c._weight_limiter.safe_limit_per_minute, 8)
+
     def test_malformed_kline_row_rejected(self):
         c=BinancePublicClient(opener=lambda *a,**k:FakeResponse([[0,"1","1","1","1","1"]]))
         with self.assertRaises(BinanceAPIError): c.get_klines("BTCUSDT","1m",1)
