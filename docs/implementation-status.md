@@ -51,3 +51,8 @@ This is an initial implementation candidate, not production-certified. Do not us
 - Global positioning is explicitly labeled as all-trader account data; no top-trader API-key endpoints are used.
 - Liquidation history remains explicitly unavailable rather than inferred.
 - Offline schema fixtures are added; live Futures endpoint integration remains untested in this run.
+
+## Indicator reproducibility update — 2026-11-30
+- Added independent reference recomputation for BTCUSDT and ETHUSDT across EMA, RSI, MACD, ATR, Bollinger Bands, and volume SMA.
+- Embedded the implemented calculation parameters and smoothing/standard-deviation conventions in each indicator result.
+- These are deterministic offline reproducibility tests; they do not validate live Binance candles or forecasting performance.
