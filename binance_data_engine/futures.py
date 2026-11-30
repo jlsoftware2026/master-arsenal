@@ -47,7 +47,7 @@ def _required(row: Mapping[str, Any], key: str, endpoint: str) -> Any:
 
 
 def _decimal(value: Any, endpoint: str, field: str, optional: bool = False) -> Decimal | None:
-    if value is None and optional:
+    if optional and (value is None or (isinstance(value, str) and not value.strip())):
         return None
     if value is None:
         raise FuturesDataSchemaError(f"{endpoint}: required numeric field {field!r} is missing")
