@@ -28,10 +28,11 @@ class PaginationMetadata:
     requested_start: str
     requested_end: str
     complete: bool
+    duplicates_removed: int = 0
     def to_dict(self):
         return {"pages": self.pages, "returned": self.returned,
                 "requested_start": self.requested_start, "requested_end": self.requested_end,
-                "complete": self.complete}
+                "complete": self.complete, "duplicates_removed": self.duplicates_removed}
 
 
 class RequestWeightLimiter:
@@ -317,8 +318,10 @@ class BinancePublicClient:
         if max_pages < 1: raise ValueError("max_pages must be >= 1")
         cursor, pages, complete = start_ms, 0, False
         collected: dict[int,Candle] = {}
-        # USD-M Futures historical kline requests are limited to a 200-day window.
+        # Conservative client-side chunk size; current USD-M kline docs specify
+        # the row maximum but do not document a hard 200-day request-window cap.
         max_window = 200*24*60*60*1000 if market == "usdm" else end_ms-start_ms
+        duplicates_removed = 0
         while cursor < end_ms and pages < max_pages:
             page_end = min(end_ms,cursor+max_window)
             rows = self.get_klines(symbol,interval,page_limit,market,cursor,page_end-1)
@@ -329,7 +332,10 @@ class BinancePublicClient:
                 continue
             for candle in rows:
                 opened = self._to_milliseconds(candle.open_time)
-                if start_ms <= opened < end_ms: collected[opened] = candle
+                if start_ms <= opened < end_ms:
+                    if opened in collected:
+                        duplicates_removed += 1
+                    collected[opened] = candle
             next_cursor = self._to_milliseconds(rows[-1].close_time)+1
             if next_cursor <= cursor:
                 raise BinanceAPIError("Kline pagination made no forward progress")
@@ -337,7 +343,7 @@ class BinancePublicClient:
             if cursor >= end_ms: complete = True
         metadata = PaginationMetadata(pages,len(collected),
             utc_datetime(start_ms).isoformat().replace("+00:00","Z"),
-            utc_datetime(end_ms).isoformat().replace("+00:00","Z"),complete)
+            utc_datetime(end_ms).isoformat().replace("+00:00","Z"),complete,duplicates_removed)
         return [collected[k] for k in sorted(collected)], metadata
 
     def get_24h_ticker(self, symbol: str | None = None, market: str = "spot"):
