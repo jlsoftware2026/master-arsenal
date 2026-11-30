@@ -71,3 +71,4 @@ Historical open-interest and positioning statistics are time-limited by Binance 
 - Bollinger(20, 2) uses population standard deviation (denominator 20), not sample standard deviation.
 - Volume SMA period is 20. These calculation details are embedded in every indicator result for audit/reproduction.
 - Independent fixture tests recompute BTCUSDT and ETHUSDT indicators without importing the production indicator functions. They verify formula parity, not live market-data accuracy.
+- Pagination metadata reports how many duplicate candle open-times were removed across overlapping pages; hitting max_pages leaves complete=false.
