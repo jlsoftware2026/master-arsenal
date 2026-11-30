@@ -44,3 +44,10 @@ This is an initial implementation candidate, not production-certified. Do not us
 - Added a conservative per-client 60-second rolling request-weight budget, response-header observation, and exchangeInfo rate-limit ceiling reduction.
 - Offline tests added for weight tiers, local budget rollover, response-header feedback, and exchange-info limit parsing.
 - Special per-route quotas (including funding history) and cross-process/IP-wide quota coordination remain unimplemented. Live Binance verification remains separate from fixture tests.
+
+## USDⓈ-M Futures normalization update — 2026-11-30
+- Added typed, Decimal-preserving normalization for current premium index, current/historical open interest, funding history, global account positioning, basis, and mark/index price klines.
+- Snapshot keeps the original endpoint payload and adds a normalized representation with UTC timestamps and explicit endpoint provenance.
+- Global positioning is explicitly labeled as all-trader account data; no top-trader API-key endpoints are used.
+- Liquidation history remains explicitly unavailable rather than inferred.
+- Offline schema fixtures are added; live Futures endpoint integration remains untested in this run.
