@@ -31,7 +31,7 @@ Additional local checks:
 - Live Binance API connectivity from this execution environment.
 - Live endpoint schemas and access behavior for every Futures metric.
 - End-to-end snapshot against current BTCUSDT and ETHUSDT exchange responses.
-- GitHub Actions run for the new engine commits (pending after push).
+- The first request-weight-only commit passed the four-platform Python test matrix; the expanded Futures/indicator/pagination head is under its own GitHub Actions validation run.
 - Persistence, reproducible historical data archives, and provenance manifests beyond per-response metadata.
 - PDF generation, chart rendering, and full report-skill execution.
 - Exact parity with the original Claude .skill files. Their original detailed parameters/checklists have not been recovered.
@@ -57,3 +57,4 @@ This is an initial implementation candidate, not production-certified. Do not us
 - Embedded the implemented calculation parameters and smoothing/standard-deviation conventions in each indicator result.
 - These are deterministic offline reproducibility tests; they do not validate live Binance candles or forecasting performance.
 - Pagination metadata now records duplicate removals and preserves an explicit incomplete flag when the configured page cap is reached.
+- The architecture integration contract now explicitly requires raw-plus-normalized Futures evidence, page-overlap/completeness metadata, formula metadata, and independent Revisión recalculation.
