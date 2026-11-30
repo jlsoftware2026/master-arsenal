@@ -2,6 +2,8 @@
 from __future__ import annotations
 import json
 import time
+import threading
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -31,15 +33,129 @@ class PaginationMetadata:
                 "requested_start": self.requested_start, "requested_end": self.requested_end,
                 "complete": self.complete}
 
+
+class RequestWeightLimiter:
+    """Conservative per-client rolling request-weight budget.
+
+    Binance quotas are IP-scoped. Response headers therefore act as an
+    external-use floor; this instance also tracks its own estimated requests.
+    """
+    def __init__(self, limit_per_minute: int = 1200, reserve_fraction: float = 0.8,
+                 monotonic=None, sleep=None):
+        if limit_per_minute < 1:
+            raise ValueError("request-weight limit must be positive")
+        if not 0 < reserve_fraction <= 1:
+            raise ValueError("reserve_fraction must be in (0, 1]")
+        self.configured_limit = int(limit_per_minute)
+        self.published_limit: int | None = None
+        self.reserve_fraction = float(reserve_fraction)
+        self._clock = monotonic or time.monotonic
+        self._sleep = sleep or time.sleep
+        self._events = deque()
+        self._observed_used: int | None = None
+        self._observed_at: float | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def effective_limit_per_minute(self) -> int:
+        if self.published_limit is None:
+            return self.configured_limit
+        return min(self.configured_limit, self.published_limit)
+
+    @property
+    def safe_limit_per_minute(self) -> int:
+        return max(1, int(self.effective_limit_per_minute * self.reserve_fraction))
+
+    def update_from_exchange_info(self, payload: Any) -> None:
+        if not isinstance(payload, dict):
+            return
+        for item in payload.get("rateLimits", []):
+            if (item.get("rateLimitType") == "REQUEST_WEIGHT"
+                    and item.get("interval") == "MINUTE"
+                    and int(item.get("intervalNum", 0)) == 1):
+                try:
+                    limit = int(item["limit"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if limit > 0:
+                    self.published_limit = limit
+                    return
+
+    @staticmethod
+    def used_weight_headers(headers) -> dict[str, str]:
+        if not headers:
+            return {}
+        return {
+            str(key): str(value)
+            for key, value in headers.items()
+            if str(key).lower().startswith("x-mbx-used-weight-")
+        }
+
+    def observe(self, headers) -> None:
+        for key, value in self.used_weight_headers(headers).items():
+            if key.lower() == "x-mbx-used-weight-1m":
+                try:
+                    used = int(value)
+                except (TypeError, ValueError):
+                    continue
+                with self._lock:
+                    self._observed_used = used
+                    self._observed_at = self._clock()
+
+    def acquire(self, weight: int) -> float:
+        weight = int(weight)
+        if weight < 0:
+            raise ValueError("request weight cannot be negative")
+        if weight == 0:
+            return 0.0
+        budget = self.safe_limit_per_minute
+        if weight > budget:
+            raise ValueError(
+                f"single request weight {weight} exceeds configured safe budget {budget}"
+            )
+        waited = 0.0
+        while True:
+            with self._lock:
+                now = self._clock()
+                while self._events and now - self._events[0][0] >= 60.0:
+                    self._events.popleft()
+                local_used = sum(event_weight for _, event_weight in self._events)
+                external_used = None
+                if (self._observed_at is not None
+                        and now - self._observed_at < 60.0):
+                    external_used = self._observed_used
+                used = max(local_used, external_used or 0)
+                if used + weight <= budget:
+                    self._events.append((now, weight))
+                    return waited
+                if external_used is not None and external_used + weight > budget:
+                    delay = max(0.01, 60.0 - (now - self._observed_at))
+                else:
+                    required_expiry_weight = used + weight - budget
+                    expired_weight = 0
+                    delay = 60.0
+                    for event_time, event_weight in self._events:
+                        expired_weight += event_weight
+                        if expired_weight >= required_expiry_weight:
+                            delay = max(0.01, 60.0 - (now - event_time))
+                            break
+            self._sleep(delay)
+            waited += delay
+
 class BinancePublicClient:
     """Public market data only. No API-key, account, or trading methods."""
     def __init__(self, timeout: float = 15.0, retries: int = 3, backoff_seconds: float = 0.5,
-                 opener=None, sleep=None, user_agent: str = "MASTER-ARSENAL/0.2"):
+                 opener=None, sleep=None, user_agent: str = "MASTER-ARSENAL/0.2",
+                 request_weight_limit_per_minute: int = 1200,
+                 request_weight_reserve_fraction: float = 0.8, monotonic=None):
         if timeout <= 0 or retries < 0 or backoff_seconds < 0:
             raise ValueError("timeout must be positive; retries/backoff cannot be negative")
         self.timeout, self.retries, self.backoff_seconds = timeout, retries, backoff_seconds
         self._opener, self._sleep = opener or urlopen, sleep or time.sleep
         self.user_agent = user_agent
+        self._weight_limiter = RequestWeightLimiter(
+            request_weight_limit_per_minute, request_weight_reserve_fraction,
+            monotonic=monotonic, sleep=self._sleep)
         self.last_response_metadata: dict[str, Any] = {}
 
     @staticmethod
@@ -60,19 +176,53 @@ class BinancePublicClient:
                 return max(0.0, (dt-datetime.now(timezone.utc)).total_seconds())
             except (TypeError, ValueError, OverflowError): return None
 
+    @staticmethod
+    def _request_weight(market: str, path: str, params: dict[str, Any] | None = None) -> int:
+        params = params or {}
+        if market == "spot" and path == "/api/v3/klines":
+            return 2
+        if market == "usdm" and path in (
+                "/fapi/v1/klines", "/fapi/v1/markPriceKlines", "/fapi/v1/indexPriceKlines"):
+            try:
+                limit = int(params.get("limit", 500))
+            except (TypeError, ValueError):
+                limit = 1500
+            if limit < 100:
+                return 1
+            if limit < 500:
+                return 2
+            if limit <= 1000:
+                return 5
+            return 10
+        if market == "usdm" and path in (
+                "/futures/data/openInterestHist",
+                "/futures/data/globalLongShortAccountRatio",
+                "/futures/data/basis"):
+            return 0
+        return 1
+
     def _request_json(self, market: str, path: str, params: dict[str, Any] | None = None):
         query = urlencode({k:v for k,v in (params or {}).items() if v is not None})
         url = self._base(market) + path + (f"?{query}" if query else "")
         last_error = None
+        request_weight = self._request_weight(market, path, params)
+        total_weight_wait = 0.0
         for attempt in range(self.retries + 1):
+            total_weight_wait += self._weight_limiter.acquire(request_weight)
             request = Request(url, headers={"Accept":"application/json", "User-Agent":self.user_agent})
             try:
                 with self._opener(request, timeout=self.timeout) as response:
                     raw, headers = response.read(), response.headers
                     status = getattr(response, "status", 200)
+                self._weight_limiter.observe(headers)
+                used_weight_headers = self._weight_limiter.used_weight_headers(headers)
                 self.last_response_metadata = {
                     "http_status": status,
-                    "used_weight_1m": headers.get("X-MBX-USED-WEIGHT-1M"),
+                    "estimated_request_weight": request_weight,
+                    "request_weight_wait_seconds": round(total_weight_wait, 3),
+                    "request_weight_limit_per_minute": self._weight_limiter.effective_limit_per_minute,
+                    "request_weight_safe_budget_per_minute": self._weight_limiter.safe_limit_per_minute,
+                    "used_weight_headers": used_weight_headers,
                     "retrieved_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),
                 }
                 try: payload = json.loads(raw.decode("utf-8"))
@@ -82,6 +232,7 @@ class BinancePublicClient:
                     raise BinanceAPIError(f"Binance API error: {payload.get('msg',payload)}", status, payload)
                 return payload
             except HTTPError as exc:
+                self._weight_limiter.observe(exc.headers)
                 body = exc.read().decode("utf-8", errors="replace")
                 try: payload = json.loads(body)
                 except json.JSONDecodeError: payload = body
@@ -104,7 +255,9 @@ class BinancePublicClient:
 
     def get_exchange_info(self, market: str = "spot"):
         path = "/api/v3/exchangeInfo" if market == "spot" else "/fapi/v1/exchangeInfo"
-        return self._request_json(market,path)
+        payload = self._request_json(market,path)
+        self._weight_limiter.update_from_exchange_info(payload)
+        return payload
 
     @staticmethod
     def _to_milliseconds(value: datetime | int) -> int:
