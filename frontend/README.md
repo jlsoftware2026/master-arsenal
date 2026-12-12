@@ -7,7 +7,7 @@ React + TypeScript + JavaScript + Vite workspace for the Trading Intelligence de
 - Node.js 20.19+ or 22.12+
 - npm
 
-## Run in GitHub Codespaces
+## Run in GitHub Codespaces or Locally
 
 From the repository root:
 
@@ -17,7 +17,7 @@ npm install
 npm run dev
 ```
 
-Open forwarded port **5173** in the Codespaces Ports panel. The Vite server binds to `0.0.0.0` so the forwarded port is reachable from the browser.
+Open forwarded port **5173**. The Vite server binds to `0.0.0.0` so the forwarded port is reachable from the browser.
 
 ## Available scripts
 
@@ -30,6 +30,10 @@ Open forwarded port **5173** in the Codespaces Ports panel. The Vite server bind
 
 Both are supported. TypeScript is enabled for TS/TSX files; `allowJs` is enabled so JavaScript modules can be imported directly. Keep plain JavaScript where it is the clearer choice and use TypeScript where explicit contracts and component props add value.
 
-## Current state
+## Phase 5 Workflows & Preview States
 
-The dashboard is a visual foundation only. Its sample activity and summary values are mock/demo content, not live market data and not connected to MALE. The interface must not imply live connectivity until a real backend contract and integration are implemented.
+All Operations (`Job Center`, `Approvals`, `Execution History`), `Report Library`, and `Settings` screens are implemented against typed contracts in `src/lib/maleContract.ts` and documented in `frontend/BACKEND_CONTRACT.md`.
+
+- **Default State (`Disconnected`):** No backend HTTP endpoints, Python imports, or local filesystem reads are wired. Missing backend counts display `—` (never `0`).
+- **UI State Simulation Bar:** Every Operations, Reports, Dashboard, and Settings screen includes a state-switcher allowing reviewers to test `Disconnected`, `Loading`, `Error`, `No data (0 confirmed)`, and `Demo simulation` (`DEMO` fixtures in browser memory only).
+- **Governance & Safety Preserved:** Job Center builds `ma.job/v1` drafts with `approval.required = true` and `approval.granted = false`. Approvals requires reviewer identity, written rationale, and read-only boundary confirmation before any simulated approval or rejection. Execution remains separated from approval.

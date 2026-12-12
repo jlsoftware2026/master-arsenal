@@ -38,13 +38,31 @@ import {
   Zap,
 } from "lucide-react";
 import { formatCompactNumber } from "./lib/formatters.js";
+import type {
+  ApprovalAuditRecord,
+  ApprovalDecisionInput,
+  Locale,
+  MaJobEnvelope,
+  PreviewSimulationMode,
+  ReportArtifactRecord,
+} from "./lib/maleContract";
+import {
+  applyDemoApprovalDecision,
+  createInitialDemoAudit,
+  createInitialDemoJobs,
+  createInitialDemoReports,
+  type LocalJobDraft,
+} from "./lib/previewWorkspace";
 import JobCenter from "./components/JobCenter";
 import Approvals from "./components/Approvals";
+import ExecutionHistory from "./components/ExecutionHistory";
+import ReportLibrary from "./components/ReportLibrary";
+import WorkspaceSettings from "./components/WorkspaceSettings";
+import PreviewStateBar from "./components/PreviewStateBar";
 
-type Locale = "en" | "es";
 const languageCopy: Record<Locale, Record<string, string>> = {
-  en: { dashboard:"Dashboard", workspace:"Workspace", market:"Market Intelligence", skills:"Skills Management", operations:"Operations", reports:"Reports", settings:"Settings", opening:"Opening Analysis", closing:"Closing Analysis", intraday:"Intraday Analysis", skillsOverview:"Skills Overview", skillsAudit:"Skills Audit", jobCenter:"Job Center", approvals:"Approvals", executionHistory:"Execution History", reportLibrary:"Report Library", general:"General", preferences:"Preferences", demo:"DEMO ENVIRONMENT", language:"Language", help:"Help & support", localEngine:"Local engine", notConnected:"Interface preview · Not connected" },
-  es: { dashboard:"Panel principal", workspace:"Espacio de trabajo", market:"Inteligencia de mercado", skills:"Gestión de skills", operations:"Operaciones", reports:"Informes", settings:"Configuración", opening:"Análisis de apertura", closing:"Análisis de cierre", intraday:"Análisis intradía", skillsOverview:"Resumen de skills", skillsAudit:"Auditoría de skills", jobCenter:"Centro de trabajos", approvals:"Aprobaciones", executionHistory:"Historial de ejecución", reportLibrary:"Biblioteca de informes", general:"General", preferences:"Preferencias", demo:"ENTORNO DEMO", language:"Idioma", help:"Ayuda y soporte", localEngine:"Motor local", notConnected:"Vista previa · No conectado" }
+  en: { dashboard:"Dashboard", workspace:"Workspace", market:"Market Intelligence", skills:"Skills Management", operations:"Operations", reports:"Reports", settings:"Settings", opening:"Opening Analysis", closing:"Closing Analysis", intraday:"Intraday Analysis", skillsOverview:"Skills Overview", skillsAudit:"Skills Audit", jobCenter:"Job Center", approvals:"Approvals", executionHistory:"Execution History", reportLibrary:"Report Library", general:"General", preferences:"Preferences", demo:"PREVIEW · NOT CONNECTED", demoSim:"DEMO SIMULATION · LOCAL ONLY", language:"Language", help:"Help & support", localEngine:"Local engine", notConnected:"Interface preview · Not connected", simConnected:"Demo workflow active (no Python)" },
+  es: { dashboard:"Panel principal", workspace:"Espacio de trabajo", market:"Inteligencia de mercado", skills:"Gestión de skills", operations:"Operaciones", reports:"Informes", settings:"Configuración", opening:"Análisis de apertura", closing:"Análisis de cierre", intraday:"Análisis intradía", skillsOverview:"Resumen de skills", skillsAudit:"Auditoría de skills", jobCenter:"Centro de trabajos", approvals:"Aprobaciones", executionHistory:"Historial de ejecución", reportLibrary:"Biblioteca de informes", general:"General", preferences:"Preferencias", demo:"VISTA PREVIA · SIN CONEXIÓN", demoSim:"SIMULACIÓN DEMO · SOLO LOCAL", language:"Idioma", help:"Ayuda y soporte", localEngine:"Motor local", notConnected:"Vista previa · No conectado", simConnected:"Flujo demo activo (sin Python)" }
 };
 
 
@@ -55,20 +73,6 @@ type Metric = {
   tone?: "positive" | "warning" | "neutral";
   icon: typeof Activity;
 };
-
-const metrics: Metric[] = [
-  { label: "Market status", value: "Monitoring", detail: "Binance Spot · Public data", tone: "positive", icon: Waves },
-  { label: "Active jobs", value: "02", detail: "1 running · 1 queued", tone: "neutral", icon: Zap },
-  { label: "Pending approvals", value: "01", detail: "Requires your attention", tone: "warning", icon: ShieldCheck },
-  { label: "Reports generated", value: formatCompactNumber(18), detail: "This workspace · Demo data", tone: "neutral", icon: FileText },
-  { label: "Registered skills", value: "04", detail: "Catalogued · Runtime not connected", tone: "neutral", icon: Sparkles },
-];
-
-const activities = [
-  { title: "Market closing report", subtitle: "Binance Spot · BTCUSDT / ETHUSDT", time: "Today, 08:15", status: "Completed", tone: "success", icon: FileText },
-  { title: "Intraday market snapshot", subtitle: "Binance Spot · 1h interval", time: "Today, 07:42", status: "Awaiting approval", tone: "warning", icon: Activity },
-  { title: "Opening market analysis", subtitle: "Binance Spot · Previous session", time: "Yesterday, 17:05", status: "Completed", tone: "success", icon: LineChart },
-];
 
 const navigation = [
   { id: "workspace", label: "Workspace", items: [{ id: "dashboard", label: "Dashboard", icon: LayoutDashboard, description: "Your command center for market intelligence, skills and workspace activity." }] },
@@ -605,6 +609,14 @@ export default function App() {
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem("ma-locale") === "es" ? "es" : "en"));
   const t = (key: string) => languageCopy[locale][key] ?? key;
   const changeLocale = (next: Locale) => { setLocale(next); localStorage.setItem("ma-locale", next); document.documentElement.lang = next; };
+  const [compactTables, setCompactTables] = useState<boolean>(() => localStorage.getItem("ma-compact") === "true");
+  const changeCompact = (next: boolean) => { setCompactTables(next); localStorage.setItem("ma-compact", String(next)); };
+  const [previewMode, setPreviewMode] = useState<PreviewSimulationMode>("disconnected");
+  const [localDrafts, setLocalDrafts] = useState<LocalJobDraft[]>([]);
+  const [demoJobs, setDemoJobs] = useState<MaJobEnvelope[]>(() => createInitialDemoJobs());
+  const [demoAudit, setDemoAudit] = useState<ApprovalAuditRecord[]>(() => createInitialDemoAudit());
+  const [demoReports, setDemoReports] = useState<ReportArtifactRecord[]>(() => createInitialDemoReports());
+
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activePage, setActivePage] = useState("dashboard");
@@ -616,6 +628,72 @@ export default function App() {
     reports: true,
     settings: true,
   });
+
+  const pendingDemoCount = demoJobs.filter((j) => j.lifecycleState === "awaiting_approval").length;
+  const activeDemoCount = demoJobs.filter((j) => ["awaiting_approval", "validated", "running"].includes(j.lifecycleState)).length;
+
+  const handleSaveDraft = (envelope: MaJobEnvelope) => {
+    setLocalDrafts((prev) => [{ draftId: `draft-${Date.now().toString(36)}`, savedAtUtc: envelope.createdAtUtc, envelope }, ...prev]);
+  };
+  const handleDeleteDraft = (draftId: string) => {
+    setLocalDrafts((prev) => prev.filter((item) => item.draftId !== draftId));
+  };
+  const handleSimulateSubmit = (envelope: MaJobEnvelope) => {
+    setDemoJobs((prev) => [envelope, ...prev]);
+  };
+  const handleDemoDecision = (input: ApprovalDecisionInput) => {
+    const result = applyDemoApprovalDecision(demoJobs, demoAudit, input);
+    setDemoJobs(result.jobs);
+    setDemoAudit(result.audit);
+  };
+  const handleSimulateRun = (jobId: string) => {
+    const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const target = demoJobs.find((j) => j.jobId === jobId && j.lifecycleState === "validated" && j.approval.granted);
+    if (!target) return;
+    const reportId = `demo-rep-${Date.now().toString(36)}`;
+    setDemoJobs((prev) => prev.map((j) => j.jobId === jobId ? {
+      ...j,
+      lifecycleState: "completed",
+      updatedAtUtc: now,
+      outcomeSummary: "Demo simulation completed (no real PDF file generated).",
+      reportId,
+    } : j));
+    setDemoReports((prev) => [{
+      reportId,
+      jobId: target.jobId,
+      skillId: target.skillId,
+      title: `${target.jobType} (Demo Simulation)`,
+      generatedAtUtc: now,
+      format: "pdf",
+      fileConfirmedByBackend: false,
+      relativePath: `${target.output.directory}/demo-${target.jobId.slice(0, 8)}.pdf`,
+      sha256: `demo-sha256-${target.jobId.slice(0, 12)}`,
+      binance_evidence_status: target.binance_evidence_status ?? "not_exercised",
+      binance_evidence_bundles: target.binance_evidence_bundles ?? [],
+      isDemo: true,
+    }, ...prev]);
+  };
+
+  const dashboardMetrics: Metric[] = previewMode === "demo" ? [
+    { label: "Market status", value: "Demo Fixture", detail: "Sample simulation · Not live", tone: "warning", icon: Waves },
+    { label: "Active jobs", value: String(activeDemoCount).padStart(2, "0"), detail: "Demo queue (local state)", tone: "neutral", icon: Zap },
+    { label: "Pending approvals", value: String(pendingDemoCount).padStart(2, "0"), detail: "Awaiting demo decision", tone: pendingDemoCount > 0 ? "warning" : "positive", icon: ShieldCheck },
+    { label: "Reports generated", value: formatCompactNumber(demoReports.length), detail: "Demo samples · Unconfirmed", tone: "neutral", icon: FileText },
+    { label: "Registered skills", value: "04", detail: "Catalogued · Runtime disconnected", tone: "neutral", icon: Sparkles },
+  ] : previewMode === "empty" ? [
+    { label: "Market status", value: "Connected (Sim)", detail: "Zero active feeds", tone: "neutral", icon: Waves },
+    { label: "Active jobs", value: "00", detail: "Confirmed 0 by adapter", tone: "neutral", icon: Zap },
+    { label: "Pending approvals", value: "00", detail: "Confirmed 0 pending", tone: "positive", icon: ShieldCheck },
+    { label: "Reports generated", value: "00", detail: "Confirmed 0 artifacts", tone: "neutral", icon: FileText },
+    { label: "Registered skills", value: "04", detail: "Catalogued · Verified metadata", tone: "neutral", icon: Sparkles },
+  ] : [
+    { label: "Market status", value: previewMode === "loading" ? "Checking…" : previewMode === "error" ? "Error" : "Offline", detail: "Backend adapter not connected", tone: previewMode === "error" ? "warning" : "neutral", icon: Waves },
+    { label: "Active jobs", value: "—", detail: previewMode === "loading" ? "Loading…" : "Unavailable while disconnected", tone: "neutral", icon: Zap },
+    { label: "Pending approvals", value: "—", detail: previewMode === "loading" ? "Loading…" : "Backend connection required", tone: "warning", icon: ShieldCheck },
+    { label: "Reports generated", value: "—", detail: "Shown only when backend confirms", tone: "neutral", icon: FileText },
+    { label: "Registered skills", value: "04", detail: "Catalogued · Runtime not connected", tone: "neutral", icon: Sparkles },
+  ];
+
   const currentPage = navigation.flatMap((group) => group.items).find((item) => item.id === activePage) ?? navigation[0].items[0];
   const translatedLabel = (id: string, fallback: string) => {
     const keys: Record<string, string> = { dashboard:"dashboard", "opening-analysis":"opening", "closing-analysis":"closing", "intraday-analysis":"intraday", "skills-overview":"skillsOverview", "skills-audit":"skillsAudit", "job-center":"jobCenter", approvals:"approvals", "execution-history":"executionHistory", "report-library":"reportLibrary", "general-settings":"general", preferences:"preferences" };
@@ -631,7 +709,7 @@ export default function App() {
   };
 
   return (
-    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${mobileMenuOpen ? "mobile-menu-open" : ""}`}>
+    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${mobileMenuOpen ? "mobile-menu-open" : ""} ${compactTables ? "compact-tables" : ""}`}>
       <button
         className="sidebar-backdrop"
         aria-label="Close navigation menu"
@@ -680,7 +758,7 @@ export default function App() {
                       >
                         <Icon size={17} strokeWidth={1.8} />
                         <span>{translatedLabel(item.id, item.label)}</span>
-                        {item.id === "approvals" && <i className="nav-count">1</i>}
+                        {item.id === "approvals" && previewMode === "demo" && pendingDemoCount > 0 && <i className="nav-count">{pendingDemoCount}</i>}
                       </button>
                     );
                   })}
@@ -691,8 +769,8 @@ export default function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <a className="nav-link" href="#"><CircleHelp size={17} /><span>Help & support</span></a>
-          <div className="engine-status"><span className="engine-pulse" /><span><b>Local engine</b><small>Interface preview · Not connected</small></span></div>
+          <button type="button" className="nav-link" onClick={() => { setActivePage("general-settings"); setMobileMenuOpen(false); }}><CircleHelp size={17} /><span>{t("help")}</span></button>
+          <div className="engine-status"><span className="engine-pulse" /><span><b>{t("localEngine")}</b><small>{previewMode === "demo" ? t("simConnected") : t("notConnected")}</small></span></div>
           <div className="profile-row"><div className="profile-avatar">A</div><span><b>Administrator</b><small>Workspace owner</small></span><ChevronDown size={15} /></div>
         </div>
       </aside>
@@ -704,7 +782,7 @@ export default function App() {
           </button>
           <div className="breadcrumbs"><span>MASTER ARSENAL</span><span className="crumb-separator">/</span><strong>{translatedLabel(activePage, currentPage.label)}</strong></div>
           <div className="topbar-actions"><label className="language-switch" aria-label={t("language")}><span>{locale === "en" ? "EN" : "ES"}</span><select value={locale} onChange={(event) => changeLocale(event.target.value as Locale)} aria-label={t("language")}><option value="en">English</option><option value="es">Español</option></select></label>
-            <span className="environment-tag"><span /> {t("demo")}</span>
+            <span className="environment-tag"><span /> {previewMode === "demo" ? t("demoSim") : t("demo")}</span>
             <button className="icon-button" aria-label="Search"><Search size={18} /></button>
             <button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button>
             <button className="user-menu"><span className="profile-avatar small">A</span><ChevronDown size={14} /></button>
@@ -718,23 +796,69 @@ export default function App() {
               <h1>{activePage === "dashboard" ? <>{locale === "es" ? "Buen día" : "Good morning"}<span>.</span></> : <>{translatedLabel(activePage, currentPage.label)}<span>.</span></>}</h1>
               <p className="page-subtitle">{activePage === "dashboard" ? (locale === "es" ? "Tu centro de control de inteligencia de mercado." : "Your Trading Intelligence command center.") : currentPage.description}</p>
             </div>
-            {activePage === "dashboard" && <button className="primary-button" onClick={() => setActivePage("intraday-analysis")}><Sparkles size={16} /> New market analysis</button>}
+            {activePage === "dashboard" && <button type="button" className="primary-button" onClick={() => setActivePage("job-center")}><Sparkles size={16} /> New analysis job</button>}
           </section>
 
-          {activePage === "job-center" ? <JobCenter locale={locale} /> : activePage === "approvals" ? <Approvals locale={locale} /> : activePage === "opening-analysis" ? <OpeningAnalysis /> : activePage === "closing-analysis" ? <ClosingAnalysis /> : activePage === "intraday-analysis" ? <IntradayAnalysis /> : activePage === "skills-overview" ? <SkillsOverview /> : activePage === "skills-audit" ? <SkillsAudit /> : activePage === "dashboard" ? <>
+          {activePage === "job-center" ? (
+            <JobCenter
+              locale={locale}
+              mode={previewMode}
+              onModeChange={setPreviewMode}
+              drafts={localDrafts}
+              onSaveDraft={handleSaveDraft}
+              onDeleteDraft={handleDeleteDraft}
+              onSimulateSubmit={handleSimulateSubmit}
+              onNavigate={setActivePage}
+            />
+          ) : activePage === "approvals" ? (
+            <Approvals
+              locale={locale}
+              mode={previewMode}
+              onModeChange={setPreviewMode}
+              jobs={demoJobs}
+              auditEvents={demoAudit}
+              onDecideDemo={handleDemoDecision}
+            />
+          ) : activePage === "execution-history" ? (
+            <ExecutionHistory
+              locale={locale}
+              mode={previewMode}
+              onModeChange={setPreviewMode}
+              jobs={demoJobs}
+              onSimulateRun={handleSimulateRun}
+            />
+          ) : activePage === "report-library" ? (
+            <ReportLibrary
+              locale={locale}
+              mode={previewMode}
+              onModeChange={setPreviewMode}
+              reports={demoReports}
+            />
+          ) : activePage === "general-settings" || activePage === "preferences" ? (
+            <WorkspaceSettings
+              section={activePage}
+              locale={locale}
+              onLocaleChange={changeLocale}
+              compactTables={compactTables}
+              onCompactChange={changeCompact}
+              mode={previewMode}
+              onModeChange={setPreviewMode}
+            />
+          ) : activePage === "opening-analysis" ? <OpeningAnalysis /> : activePage === "closing-analysis" ? <ClosingAnalysis /> : activePage === "intraday-analysis" ? <IntradayAnalysis /> : activePage === "skills-overview" ? <SkillsOverview /> : activePage === "skills-audit" ? <SkillsAudit /> : activePage === "dashboard" ? <>
+          <PreviewStateBar locale={locale} mode={previewMode} onModeChange={setPreviewMode} />
           <section className="section-block">
             <div className="section-heading">
               <div><span className="section-kicker">AT A GLANCE</span><h2>Workspace overview</h2></div>
-              <span className="updated-label"><span className="live-dot" /> Preview data · Not live</span>
+              <span className="updated-label"><span className="live-dot" /> {previewMode === "demo" ? "Demo simulation · Not live" : "Preview · Backend not connected"}</span>
             </div>
-            <div className="metrics-grid">{metrics.map((metric) => <MetricCard metric={metric} key={metric.label} />)}</div>
+            <div className="metrics-grid">{dashboardMetrics.map((metric) => <MetricCard metric={metric} key={metric.label} />)}</div>
           </section>
 
           <section className="content-grid">
             <article className="panel market-panel">
               <div className="panel-heading">
                 <div><span className="section-kicker">MARKET PULSE</span><h2>Market intelligence</h2></div>
-                <button className="text-button">View workspace <ArrowUpRight size={15} /></button>
+                <button type="button" className="text-button" onClick={() => setActivePage("intraday-analysis")}>View workspace <ArrowUpRight size={15} /></button>
               </div>
               <div className="market-summary">
                 <div className="market-summary-copy"><span className="asset-label">CORE WATCHLIST</span><strong>BTC <small>/ USDT</small></strong><span className="market-note">Market data will appear when the engine is connected.</span></div>
@@ -750,36 +874,39 @@ export default function App() {
               <div className="skill-item"><span className="skill-icon"><ArrowDownRight size={17} /></span><span><b>Closing analysis</b><small>Session just closed</small></span><StatusPill tone="neutral">Catalogued</StatusPill></div>
               <div className="skill-item"><span className="skill-icon"><Activity size={17} /></span><span><b>Intraday analysis</b><small>Current market snapshot</small></span><StatusPill tone="neutral">Catalogued</StatusPill></div>
               <div className="skill-item"><span className="skill-icon"><CheckCircle2 size={17} /></span><span><b>Skills audit</b><small>Independent quality review</small></span><StatusPill tone="neutral">Catalogued</StatusPill></div>
-              <button className="secondary-button" onClick={() => setActivePage("skills-overview")}>Explore skills <ArrowUpRight size={15} /></button>
+              <button type="button" className="secondary-button" onClick={() => setActivePage("skills-overview")}>Explore skills <ArrowUpRight size={15} /></button>
             </article>
           </section>
 
           <section className="panel activity-panel">
             <div className="panel-heading">
-              <div><span className="section-kicker">WORKSPACE ACTIVITY</span><h2>Recent jobs & reports</h2></div>
-              <button className="text-button">View all activity <ArrowUpRight size={15} /></button>
+              <div><span className="section-kicker">WORKSPACE ACTIVITY</span><h2>Recent jobs &amp; reports</h2></div>
+              <button type="button" className="text-button" onClick={() => setActivePage("execution-history")}>View all activity <ArrowUpRight size={15} /></button>
             </div>
-            <div className="activity-table-wrap">
-              <table className="activity-table">
-                <thead><tr><th>Job</th><th>Created</th><th>Type</th><th>Status</th><th aria-label="Actions" /></tr></thead>
-                <tbody>{activities.map((activity) => {
-                  const Icon = activity.icon;
-                  return <tr key={activity.title}><td><div className="job-name"><span className="job-icon"><Icon size={16} /></span><span><b>{activity.title}</b><small>{activity.subtitle}</small></span></div></td><td>{activity.time}</td><td><span className="type-label">Market report</span></td><td><StatusPill tone={activity.tone}>{activity.status}</StatusPill></td><td><button className="row-action" aria-label={`Open ${activity.title}`}><ArrowUpRight size={16} /></button></td></tr>;
-                })}</tbody>
-              </table>
-            </div>
-          </section>
-          </> : <section className="module-placeholder">
-            <article className="panel module-placeholder-panel">
-              <span className="section-kicker">MODULE WORKSPACE</span>
-              <h2>{currentPage.label}</h2>
-              <p>{currentPage.description}</p>
-              <div className="module-placeholder-note">
-                <span className="engine-pulse" />
-                <span><b>Interface foundation</b><small>This section is scaffolded. Its workflow and live data connection will be implemented in the next development steps.</small></span>
+            {previewMode === "demo" ? (
+              <div className="activity-table-wrap">
+                <table className="activity-table">
+                  <thead><tr><th>Job (Demo)</th><th>Created</th><th>Type</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+                  <tbody>{demoJobs.slice(0, 5).map((job) => (
+                    <tr key={job.jobId}>
+                      <td><div className="job-name"><span className="job-icon"><FileText size={16} /></span><span><b>{job.jobType}</b><small>DEMO · {(job.parameters.symbols ?? [job.parameters.auditScope ?? "all"]).join(", ")}</small></span></div></td>
+                      <td>{job.createdAtUtc}</td>
+                      <td><span className="type-label">{job.output.format.toUpperCase()}</span></td>
+                      <td><StatusPill tone={job.lifecycleState === "completed" ? "success" : job.lifecycleState === "awaiting_approval" ? "warning" : "neutral"}>{job.lifecycleState}</StatusPill></td>
+                      <td><button type="button" className="row-action" aria-label={`Inspect ${job.jobType}`} onClick={() => setActivePage(job.lifecycleState === "awaiting_approval" ? "approvals" : "execution-history")}><ArrowUpRight size={16} /></button></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
               </div>
-            </article>
-          </section>}
+            ) : (
+              <div className="approvals-empty-state">
+                <span className="approvals-empty-icon"><Clock3 size={22} /></span>
+                <b>{previewMode === "loading" ? "Loading workspace activity…" : previewMode === "error" ? "Workspace activity unavailable (Error)" : previewMode === "empty" ? "Zero workspace jobs recorded" : "No live jobs or reports in preview"}</b>
+                <p>{previewMode === "empty" ? "The backend adapter confirmed zero jobs in this workspace." : "Connect the Local Engine adapter to inspect live jobs, or open Job Center / Demo Simulation to review workflows."}</p>
+              </div>
+            )}
+          </section>
+          </> : null}
           <footer className="page-footer"><span>MASTER ARSENAL <b>v0.1.0</b></span><span>Trading Intelligence · Front-End foundation</span></footer>
         </div>
       </main>

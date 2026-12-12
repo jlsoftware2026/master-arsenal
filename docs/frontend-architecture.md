@@ -24,20 +24,18 @@ The application lives in `frontend/`. It is developed independently from the Pyt
 - `local_engine/`
 - `report_engine/`
 
-The browser UI must not access the local filesystem, MALE workspace files, or Python modules directly. Runtime communication will be introduced through a documented local API/bridge contract in a later integration step.
+The browser UI must not access the local filesystem, MALE workspace files, or Python modules directly. Runtime communication will be introduced through the typed contract in `frontend/src/lib/maleContract.ts` (documented in `frontend/BACKEND_CONTRACT.md`) once the backend bridge and Binance evidence-bundle schema are finalized.
 
-## Initial navigation scope
+## Navigation scope (Phase 5)
 
-- Dashboard
-- Market Intelligence
-- Skills Management
-- Job Center
-- Approvals
-- Execution History
-- Reports
-- Settings
+- **Dashboard:** Workspace overview, market watchlist status, skills summary, and recent activity.
+- **Market Intelligence:** Opening Analysis, Closing Analysis, and Intraday Analysis workspaces (awaiting live feed).
+- **Skills Management:** Skills Overview (catalog & configuration drafts) and Skills Audit.
+- **Operations:** Job Center (`ma.job/v1` draft builder, validation, local draft queue, contract JSON inspector), Approvals (human-in-the-loop review, mandatory reviewer/rationale/read-only confirmation, audit trail), and Execution History (lifecycle separation between `validated` and `completed`).
+- **Reports:** Report Library (`fileConfirmedByBackend` gate + Binance evidence bundle metadata inspector).
+- **Settings:** General workspace settings and display preferences (bilingual `EN` / `ES`, table density, preview state switcher).
 
-Navigation items are currently presentation scaffolding. They must not be presented as operational until their screens and actions are implemented.
+All workflows default to `Disconnected` until a live backend adapter is connected; interactive review fixtures are strictly opt-in and labeled `DEMO`.
 
 ## Data integrity and UX rules
 
@@ -50,4 +48,4 @@ Navigation items are currently presentation scaffolding. They must not be presen
 
 ## Development
 
-See [frontend/README.md](../frontend/README.md) for Codespaces and local commands.
+See [frontend/README.md](../frontend/README.md) and [frontend/BACKEND_CONTRACT.md](../frontend/BACKEND_CONTRACT.md) for local commands and backend contract requirements.

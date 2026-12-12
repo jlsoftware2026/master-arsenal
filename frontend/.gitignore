@@ -1,0 +1,4 @@
+# Un-ignore TypeScript/JavaScript source helpers under src/lib/ (shadowed by root Python lib/ rule)
+!lib/
+!lib/*
+node_modules/
