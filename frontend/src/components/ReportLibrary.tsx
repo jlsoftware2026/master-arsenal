@@ -1,8 +1,6 @@
-import { useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
-  FileCheck2,
   FileText,
   Loader2,
   LockKeyhole,
@@ -13,14 +11,13 @@ import type {
   ReportArtifactRecord,
 } from "../lib/maleContract";
 import PreviewStateBar from "./PreviewStateBar";
-import EvidenceBundlePanel from "./EvidenceBundlePanel";
 
 const copy = {
   en: {
     eyebrow: "REPORTS · ARTIFACTS & EVIDENCE",
     title: "Report library",
     intro:
-      "Browse PDF reports and SHA-256 evidence bundles. Artifacts are displayed only when confirmed by the Local Engine.",
+      "Browse PDF artifacts confirmed by Local Engine. The workspace-wide Binance snapshot audit is shown separately from each report.",
     emptyTitle: "No confirmed reports available",
     emptyDisconnected:
       "Reports are not inferred or read directly from the local filesystem. Connect the Local Engine adapter to view confirmed PDF artifacts.",
@@ -28,17 +25,14 @@ const copy = {
     loading: "Querying confirmed report artifacts…",
     errorTitle: "Unable to retrieve report catalog",
     errorCopy: "Simulated backend error (ARTIFACT_INDEX_UNAVAILABLE).",
-    evidenceHeading: "Evidence bundle & provenance",
     unconfirmedNotice:
       "DEMO FIXTURE ONLY — fileConfirmedByBackend is false; no local PDF file is served in browser preview.",
-    inspect: "Inspect evidence bundle",
-    hide: "Hide evidence",
   },
   es: {
     eyebrow: "INFORMES · ARTEFACTOS Y EVIDENCIA",
     title: "Biblioteca de informes",
     intro:
-      "Explora informes PDF y paquetes de evidencia SHA-256. Solo se muestran artefactos confirmados por Local Engine.",
+      "Explora PDFs confirmados por Local Engine. La auditoría Binance del espacio de trabajo se muestra separada de cada informe.",
     emptyTitle: "No hay informes confirmados disponibles",
     emptyDisconnected:
       "Los informes no se infieren ni se leen directamente del disco. Conecta el adaptador de Local Engine para ver PDFs confirmados.",
@@ -46,11 +40,8 @@ const copy = {
     loading: "Consultando artefactos de informes confirmados…",
     errorTitle: "No se pudo obtener el catálogo de informes",
     errorCopy: "Error simulado del backend (ARTIFACT_INDEX_UNAVAILABLE).",
-    evidenceHeading: "Paquete de evidencia y procedencia",
     unconfirmedNotice:
       "SOLO EJEMPLO DEMO — fileConfirmedByBackend es false; no hay un archivo PDF real servido en esta vista previa.",
-    inspect: "Inspeccionar evidencia",
-    hide: "Ocultar evidencia",
   },
 };
 
@@ -66,7 +57,6 @@ export default function ReportLibrary({
   reports: ReportArtifactRecord[];
 }) {
   const t = copy[locale];
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   const visibleReports = mode === "demo" ? reports : [];
 
   return (
@@ -111,7 +101,6 @@ export default function ReportLibrary({
         ) : (
           <div className="report-library-grid">
             {visibleReports.map((rep) => {
-              const isOpen = expandedId === rep.reportId;
               return (
                 <article className="report-card" key={rep.reportId}>
                   <div className="report-card-top">
@@ -133,28 +122,6 @@ export default function ReportLibrary({
                     </span>
                   </div>
 
-                  <div className="report-card-actions">
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      aria-expanded={isOpen}
-                      onClick={() => setExpandedId(isOpen ? null : rep.reportId)}
-                    >
-                      <FileCheck2 size={14} />
-                      {isOpen ? t.hide : t.inspect}
-                    </button>
-                  </div>
-
-                  {isOpen && (
-                    <div className="report-evidence-box">
-                      <EvidenceBundlePanel
-                        locale={locale}
-                        status={rep.binance_evidence_status ?? "not_exercised"}
-                        bundles={rep.binance_evidence_bundles ?? []}
-                        isDemo={rep.isDemo}
-                      />
-                    </div>
-                  )}
                 </article>
               );
             })}
