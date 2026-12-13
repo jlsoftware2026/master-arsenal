@@ -18,7 +18,6 @@ import type {
   PreviewSimulationMode,
 } from "../lib/maleContract";
 import PreviewStateBar from "./PreviewStateBar";
-import EvidenceBundlePanel from "./EvidenceBundlePanel";
 
 type ApprovalFilter = "pending" | "approved" | "rejected";
 
@@ -86,8 +85,6 @@ const copy = {
     approveAction: "Approve job (Demo)",
     rejectAction: "Reject job (Demo)",
     alreadyDecided: "This request already has a recorded decision.",
-    evidenceLabel: "Binance evidence bundle",
-    evidencePending: "No evidence bundle attached yet (pending acquisition).",
     decisionRecorded: "Recorded demo decision for",
   },
   es: {
@@ -153,8 +150,6 @@ const copy = {
     approveAction: "Aprobar trabajo (Demo)",
     rejectAction: "Rechazar trabajo (Demo)",
     alreadyDecided: "Esta solicitud ya tiene una decisión registrada.",
-    evidenceLabel: "Paquete de evidencia Binance",
-    evidencePending: "Sin paquete de evidencia adjunto aún (pendiente de adquisición).",
     decisionRecorded: "Decisión demo registrada para",
   },
 };
@@ -419,25 +414,8 @@ export default function Approvals({
                       </code>
                     </dd>
                   </div>
-                  <div>
-                    <dt>{t.evidenceLabel}</dt>
-                    <dd>
-                      <code>
-                        {selectedJob.binance_evidence_status ?? "not_exercised"}
-                      </code>
-                      {selectedJob.binance_evidence_bundles?.some((b) => b.path_escape) && (
-                        <span className="ev-inline-escape"> · CRITICAL: path_escape</span>
-                      )}
-                    </dd>
-                  </div>
                 </dl>
 
-                <EvidenceBundlePanel
-                  locale={locale}
-                  status={selectedJob.binance_evidence_status ?? "not_exercised"}
-                  bundles={selectedJob.binance_evidence_bundles ?? []}
-                  isDemo={selectedJob.isDemo}
-                />
 
                 {selectedJob.lifecycleState === "awaiting_approval" ? (
                   <div className="approvals-decision-form">
