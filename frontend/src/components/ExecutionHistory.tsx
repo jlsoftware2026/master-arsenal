@@ -14,7 +14,6 @@ import type {
   PreviewSimulationMode,
 } from "../lib/maleContract";
 import PreviewStateBar from "./PreviewStateBar";
-import EvidenceBundlePanel from "./EvidenceBundlePanel";
 
 const copy = {
   en: {
@@ -203,12 +202,6 @@ export default function ExecutionHistory({
                 </small>
               </div>
             </div>
-            <EvidenceBundlePanel
-              locale={locale}
-              status={selected.binance_evidence_status ?? "not_exercised"}
-              bundles={selected.binance_evidence_bundles ?? []}
-              isDemo={selected.isDemo}
-            />
           </div>
         )}
       </section>
