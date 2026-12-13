@@ -24,15 +24,15 @@ The application lives in `frontend/`. It is developed independently from the Pyt
 - `local_engine/`
 - `report_engine/`
 
-The browser UI must not access the local filesystem, MALE workspace files, or Python modules directly. Runtime communication will be introduced through the typed contract in `frontend/src/lib/maleContract.ts` (documented in `frontend/BACKEND_CONTRACT.md`) once the backend bridge and Binance evidence-bundle schema are finalized.
+The browser UI must not access the local filesystem, MALE workspace files, or Python modules directly. Runtime communication will be introduced through the typed contract in `frontend/src/lib/maleContract.ts` (documented in `frontend/BACKEND_CONTRACT.md`) once the backend bridge is finalized.
 
 ## Navigation scope (Phase 5)
 
 - **Dashboard:** Workspace overview, market watchlist status, skills summary, and recent activity.
 - **Market Intelligence:** Opening Analysis, Closing Analysis, and Intraday Analysis workspaces (awaiting live feed).
-- **Skills Management:** Skills Overview (catalog & configuration drafts) and Skills Audit.
+- **Skills Management:** Skills Overview (catalog & configuration drafts) and Skills Audit, including the workspace-wide Binance snapshot audit.
 - **Operations:** Job Center (`ma.job/v1` draft builder, validation, local draft queue, contract JSON inspector), Approvals (human-in-the-loop review, mandatory reviewer/rationale/read-only confirmation, audit trail), and Execution History (lifecycle separation between `validated` and `completed`).
-- **Reports:** Report Library (`fileConfirmedByBackend` gate + Binance evidence bundle metadata inspector).
+- **Reports:** Report Library with the `fileConfirmedByBackend` gate and report-specific evidence only. Workspace Binance snapshot bundles remain in Skills Audit and do not replace per-report evidence manifests.
 - **Settings:** General workspace settings and display preferences (bilingual `EN` / `ES`, table density, preview state switcher).
 
 All workflows default to `Disconnected` until a live backend adapter is connected; interactive review fixtures are strictly opt-in and labeled `DEMO`.
