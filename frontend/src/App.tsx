@@ -49,11 +49,13 @@ import type {
 import {
   applyDemoApprovalDecision,
   createInitialDemoAudit,
+  createInitialDemoEvidenceAudit,
   createInitialDemoJobs,
   createInitialDemoReports,
   type LocalJobDraft,
 } from "./lib/previewWorkspace";
 import JobCenter from "./components/JobCenter";
+import EvidenceBundlePanel from "./components/EvidenceBundlePanel";
 import Approvals from "./components/Approvals";
 import ExecutionHistory from "./components/ExecutionHistory";
 import ReportLibrary from "./components/ReportLibrary";
@@ -545,7 +547,16 @@ const auditChecks = [
   { name: "Output contract", detail: "Expected report structure and failure semantics", icon: FileCheck2 },
 ];
 
-function SkillsAudit() {
+function SkillsAudit({
+  locale,
+  mode,
+  onModeChange,
+}: {
+  locale: Locale;
+  mode: PreviewSimulationMode;
+  onModeChange: (next: PreviewSimulationMode) => void;
+}) {
+  const demoEvidenceAudit = createInitialDemoEvidenceAudit();
   const [scope, setScope] = useState("all");
   const [auditType, setAuditType] = useState("full");
   const [expanded, setExpanded] = useState("Skill manifest integrity");
@@ -567,6 +578,7 @@ function SkillsAudit() {
     "Output contract": "Validate report schemas, required sections, machine-readable evidence, error semantics and behavior when providers or inputs are unavailable.",
   };
   return <div className="skills-workspace">
+    <PreviewStateBar locale={locale} mode={mode} onModeChange={onModeChange} />
     <section className="skills-audit-banner"><div className="skills-audit-symbol"><ShieldAlert size={20}/></div><div><b>Audit engine not connected</b><p>This workspace defines the audit plan and its evidence requirements. It cannot inspect local skill files or execute validation until the Local Engine API is integrated.</p></div><StatusPill tone="warning">Unavailable</StatusPill></section>
     <section className="panel skills-audit-controls">
       <div><span className="section-kicker">AUDIT REQUEST</span><h2>Define an audit scope</h2><p>Prepare the validation request that will be submitted to the Local Engine in a later integration step.</p></div>
@@ -596,6 +608,44 @@ function SkillsAudit() {
         </div>;
       })}</div>)}</div>
       <div className="skills-audit-note"><ShieldCheck size={16}/><span><b>Evidence-driven status</b><small>A check can pass only when the Local Engine returns a verifiable result and supporting evidence. Missing files, provider failures and unavailable runtime checks must remain distinct outcomes.</small></span></div>
+    </section>
+    <section className="panel skills-audit-evidence">
+      <div className="panel-heading">
+        <div>
+          <span className="section-kicker">WORKSPACE MARKET-DATA EVIDENCE</span>
+          <h2>Binance snapshot bundle audit</h2>
+          <p>This scan covers the workspace evidence directory. It is separate from the source-linked evidence manifest for each PDF report.</p>
+        </div>
+      </div>
+      {mode === "demo" ? (
+        <EvidenceBundlePanel
+          locale={locale}
+          status={demoEvidenceAudit.status}
+          bundles={demoEvidenceAudit.bundles}
+          isDemo={true}
+        />
+      ) : mode === "empty" ? (
+        <EvidenceBundlePanel
+          locale={locale}
+          status="not_exercised"
+          bundles={[]}
+          isDemo={true}
+        />
+      ) : (
+        <div className="skills-audit-empty" role={mode === "error" ? "alert" : "status"}>
+          <Clock3 size={21} />
+          <b>
+            {mode === "loading"
+              ? "Loading workspace evidence audit…"
+              : mode === "error"
+                ? "Workspace evidence audit could not be retrieved."
+                : "No workspace evidence scan has been run in this disconnected preview."}
+          </b>
+          <small>
+            A disconnected preview does not mean the audit status is not_exercised; that status is returned only by an actual audit result.
+          </small>
+        </div>
+      )}
     </section>
     <section className="skills-audit-history panel">
       <div><span className="section-kicker">AUDIT HISTORY</span><h2>Previous validation runs</h2></div>
@@ -668,8 +718,6 @@ export default function App() {
       fileConfirmedByBackend: false,
       relativePath: `${target.output.directory}/demo-${target.jobId.slice(0, 8)}.pdf`,
       sha256: `demo-sha256-${target.jobId.slice(0, 12)}`,
-      binance_evidence_status: target.binance_evidence_status ?? "not_exercised",
-      binance_evidence_bundles: target.binance_evidence_bundles ?? [],
       isDemo: true,
     }, ...prev]);
   };
@@ -844,7 +892,7 @@ export default function App() {
               mode={previewMode}
               onModeChange={setPreviewMode}
             />
-          ) : activePage === "opening-analysis" ? <OpeningAnalysis /> : activePage === "closing-analysis" ? <ClosingAnalysis /> : activePage === "intraday-analysis" ? <IntradayAnalysis /> : activePage === "skills-overview" ? <SkillsOverview /> : activePage === "skills-audit" ? <SkillsAudit /> : activePage === "dashboard" ? <>
+          ) : activePage === "opening-analysis" ? <OpeningAnalysis /> : activePage === "closing-analysis" ? <ClosingAnalysis /> : activePage === "intraday-analysis" ? <IntradayAnalysis /> : activePage === "skills-overview" ? <SkillsOverview /> : activePage === "skills-audit" ? <SkillsAudit locale={locale} mode={previewMode} onModeChange={setPreviewMode} /> : activePage === "dashboard" ? <>
           <PreviewStateBar locale={locale} mode={previewMode} onModeChange={setPreviewMode} />
           <section className="section-block">
             <div className="section-heading">
