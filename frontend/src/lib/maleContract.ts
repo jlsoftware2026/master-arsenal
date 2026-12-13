@@ -4,7 +4,7 @@
  * IMPORTANT:
  * - No backend endpoints or filesystem/Python bridges are implemented or invented here.
  * - Any live adapter must be wired through an explicitly documented local bridge contract
- *   once the transport for `binance_evidence_status` and `binance_evidence_bundles` is finalized.
+ *   once the workspace evidence-audit transport is finalized.
  * - `isDemo` is strictly frontend/demo-mode metadata and is NEVER part of backend audit payloads.
  */
 
@@ -158,8 +158,6 @@ export interface MaJobEnvelope {
   lifecycleState: JobLifecycleState;
   cancellationReason?: string;
   outcomeSummary?: string;
-  binance_evidence_status?: BinanceEvidenceStatus;
-  binance_evidence_bundles?: BinanceEvidenceBundleAudit[];
   reportId?: string;
   isDemo: boolean;
 }
@@ -194,8 +192,6 @@ export interface ReportArtifactRecord {
   fileConfirmedByBackend: boolean;
   relativePath?: string;
   sha256?: string;
-  binance_evidence_status?: BinanceEvidenceStatus;
-  binance_evidence_bundles?: BinanceEvidenceBundleAudit[];
   isDemo: boolean;
 }
 
@@ -212,7 +208,7 @@ export interface MaleBackendAdapter {
   runApprovedJob(jobId: string): Promise<MaJobEnvelope>;
   listApprovalAudit(): Promise<AsyncResource<ApprovalAuditRecord[]>>;
   listReports(): Promise<AsyncResource<ReportArtifactRecord[]>>;
-  getEvidenceAudit(): Promise<AsyncResource<BinanceEvidenceAuditResult>>;
+  getWorkspaceEvidenceAudit(): Promise<AsyncResource<BinanceEvidenceAuditResult>>;
 }
 
 export const SKILL_TO_JOB_TYPE: Record<SkillId, JobTypeId> = {
