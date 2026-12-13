@@ -14,19 +14,19 @@ The frontend consumes a single typed adapter interface defined in `frontend/src/
 | Method | Purpose | Expected Behavior |
 |---|---|---|
 | `getEngineStatus()` | Health & capability handshake | Returns `connected`, `readOnly: true`, `approvalGateEnforced: true`, `engineLabel`, `version`, and `supportedJobTypes`. Never implies live status when offline. |
-| `listJobs()` | Job Queue & Execution History | Returns `AsyncResource<MaJobEnvelope[]>` covering `inbox`, `awaiting_approval`, `validated`, `running`, `completed`, `failed`, and `cancelled` states, with optional `binance_evidence_status` and `binance_evidence_bundles`. |
+| `listJobs()` | Job Queue & Execution History | Returns `AsyncResource<MaJobEnvelope[]>` covering `inbox`, `awaiting_approval`, `validated`, `running`, `completed`, `failed`, and `cancelled` states. |
 | `submitJobDraft(draft)` | Submit `ma.job/v1` request | Accepts `MaJobDraftInput` (`market.opening_report`, `market.closing_report`, `market.intraday_snapshot`, or `skills.audit`). Backend must enforce `approval.required = true` and `approval.granted = false`. |
 | `decideApproval(input)` | Explicit human approval or rejection | Accepts `{ jobId, decision: "approve" \| "reject", reviewer, rationale, confirmedReadOnly }`. Approval transitions job to `validated` (never auto-executes). Rejection transitions job to `cancelled`. |
 | `runApprovedJob(jobId)` | Execute a validated job | Rejects any job where `approval.granted !== true` or `lifecycleState !== "validated"`. |
 | `listApprovalAudit()` | Traceability audit log | Returns chronological `ApprovalAuditRecord[]` with `eventId`, `jobId`, `action`, `reviewer`, `rationale`, and UTC `recordedAtUtc`. |
-| `listReports()` | Confirmed report & evidence index | Returns `ReportArtifactRecord[]` including `binance_evidence_status` and `binance_evidence_bundles`. Only artifacts with `fileConfirmedByBackend: true` may be rendered as downloadable/openable PDFs. |
-| `getEvidenceAudit()` | Top-level Binance evidence audit | Returns `AsyncResource<BinanceEvidenceAuditResult>` matching `{ status, bundles }`. |
+| `listReports()` | Confirmed report & evidence index | Returns `ReportArtifactRecord[]`. Only artifacts with `fileConfirmedByBackend: true` may be rendered as downloadable/openable PDFs. Report-linked manifests are separate from the workspace Binance snapshot audit. |
+| `getWorkspaceEvidenceAudit()` | Top-level Binance evidence audit | Returns `AsyncResource<BinanceEvidenceAuditResult>` matching `{ status, bundles }`. |
 
 ---
 
 ## 2. Exact Binance Evidence Audit Contract (Aligned with Backend)
 
-The Local Engine result exposes the summary as `binance_evidence_status` and `binance_evidence_bundles`. The transport delivering these fields to the browser remains pending.
+The Local Engine adds `binance_evidence_status` and `binance_evidence_bundles` to the `skills.audit` execution result. These fields summarize a workspace-wide scan, not evidence attached to every job or individual report. A future adapter may expose the same summary through `getWorkspaceEvidenceAudit()`; its transport remains pending.
 
 ```ts
 export type BinanceEvidenceStatus = "passed" | "failed" | "not_exercised";
@@ -75,7 +75,7 @@ export interface BinanceEvidenceBundleAudit {
 ## 3. Remaining Prerequisites Before Live Backend Connection
 
 1. **Transport Binding & Origin Policy:** Agree on the exact local HTTP or IPC transport base URL, port, and CORS rules so Vite dev (`5173`) and packaged desktop builds communicate safely without exposing filesystem paths.
-2. **Evidence Summary Delivery:** Expose `binance_evidence_status` and `binance_evidence_bundles` over the chosen transport for job records, report records, and standalone audit queries.
+2. **Evidence Summary Delivery:** Expose the workspace-wide summary through the `skills.audit` result or a dedicated workspace-audit read operation. Do not attach it to each report unless a separate backend relationship is defined.
 3. **Report Artifact Retrieval Contract:** Define a safe read-only artifact fetch route keyed by `reportId` or backend-validated relative path (blocking `..` traversal) plus JSON manifest inspection.
 4. **Structured Error Envelope:** Standardize `{ code, message, retryable }` errors for Binance HTTP 451 / rate limits (`418`/`429`), validation rejections, and unapproved execution attempts.
 5. **Skill Audit Execution & History:** Confirm `skills.audit` parameter schema (`auditScope`, `auditProfile`) and per-check findings structure.
